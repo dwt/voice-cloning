@@ -6,7 +6,7 @@
 # /// script
 # requires-python = ">=3.14"
 # dependencies = [
-#     "mlx-audio@git+https://github.com/Blaizzy/mlx-audio.git@1f8dc29145e68f2b7a7bbd29d6e51a3cb3105503",
+#     "mlx-audio",
 #     "transformers",
 #     "typer",
 #     "numpy",
