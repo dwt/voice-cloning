@@ -64,6 +64,8 @@ Für Higgs:
 ./steer_loop.py --model higgs-v3 "Hallo, das ist ein Test meiner geklonten Stimme."
 ```
 
+Verfügbare Higgs Control Tokens: <https://huggingface.co/bosonai/higgs-audio-v3-tts-4b#control-tokens>
+
 Dann z.B.:
 
 ```text
