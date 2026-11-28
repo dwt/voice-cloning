@@ -15,5 +15,8 @@ dependencies = [
 [dependency-groups]
 dev = ["pytest"]
 
+[tool.pytest.ini_options]
+addopts = "-p no:asyncio"
+
 [tool.uv]
 package = false
