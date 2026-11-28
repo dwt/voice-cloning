@@ -1,0 +1,19 @@
+[project]
+name = "audio-scripts"
+version = "0.1.0"
+requires-python = ">=3.14"
+dependencies = [
+  "transformers>=5.0.0rc1",
+  "mlx-audio>=0.3.0",
+  "typer",
+  "numpy",
+  "soundfile",
+  "scipy",
+  "torch",
+]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.uv]
+package = false
