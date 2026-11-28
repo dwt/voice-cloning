@@ -7,7 +7,7 @@ Storage contract in var/<speaker>/:
   reference-NNN.json  UTF-8 JSON metadata: {"language": "de"} (ISO language code).
 
 Files with the same NNN form one reference. Existing numbers are never reused.
-steer_loop.py --voice DIR selects the newest complete German reference pair.
+steer_loop.py --voice DIR selects the newest complete reference pair and reads its language.
 Other clone scripts still accept a single WAV and TXT.
 """
 
@@ -42,6 +42,88 @@ def edit_transcript(suggestion: str) -> str:
     return response or suggestion
 
 
+def record_audio(recording: Path) -> None:
+    print(
+        "Recording from the default microphone; press Ctrl-C to stop ...",
+        flush=True,
+    )
+    process = subprocess.Popen(
+        [
+            "ffmpeg",
+            "-nostdin",
+            "-loglevel",
+            "error",
+            "-f",
+            "avfoundation",
+            "-i",
+            ":default",
+            "-ac",
+            "1",
+            "-ar",
+            "24000",
+            "-c:a",
+            "pcm_s16le",
+            str(recording),
+        ],
+        start_new_session=True,
+    )
+    try:
+        try:
+            status = process.wait()
+        except KeyboardInterrupt:
+            process.send_signal(signal.SIGINT)
+            process.wait()
+            status = 0  # ffmpeg may return 255 when stopped by SIGINT.
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+    if status != 0:
+        raise ValueError(f"ffmpeg failed (exit status {status})")
+    try:
+        with wave.open(str(recording), "rb") as audio:
+            if audio.getnframes() == 0:
+                raise ValueError("No audio was recorded")
+    except (FileNotFoundError, wave.Error) as exc:
+        raise ValueError("No valid WAV was recorded") from exc
+
+
+def get_transcript(recording: Path) -> str:
+    try:
+        print("Transcribing with MLX-Audio ...", flush=True)
+        suggestion = transcribe(recording)
+    except Exception as exc:  # noqa: BLE001 - MLX/model downloads can fail in many ways.
+        print(
+            f"Transcription unavailable ({exc}); enter text manually.",
+            file=sys.stderr,
+        )
+        suggestion = ""
+    transcript = edit_transcript(suggestion)
+    if not transcript:
+        raise ValueError("Transcript must not be empty; recording discarded")
+    return transcript
+
+
+def save_reference(
+    directory: Path, recording: Path, transcript: str, language: str
+) -> None:
+    number = 1
+    while True:
+        base = directory / f"reference-{number:03d}"
+        wav, txt, metadata = (
+            base.with_suffix(".wav"),
+            base.with_suffix(".txt"),
+            base.with_suffix(".json"),
+        )
+        if not any(path.exists() for path in (wav, txt, metadata)):
+            break
+        number += 1
+    txt.write_text(transcript + "\n", encoding="utf-8")
+    metadata.write_text(json.dumps({"language": language}) + "\n", encoding="utf-8")
+    recording.replace(wav)
+    print(f"Saved {wav}, {txt} and {metadata}")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("speaker", help="Name of the speaker (letters, digits, _ or -)")
@@ -68,79 +150,9 @@ def main() -> int:
             prefix=".recording-", dir=directory
         ) as temporary:
             recording = Path(temporary) / "reference.wav"
-            print(
-                "Recording from the default microphone; press Ctrl-C to stop ...",
-                flush=True,
-            )
-            process = subprocess.Popen(
-                [
-                    "ffmpeg",
-                    "-nostdin",
-                    "-loglevel",
-                    "error",
-                    "-f",
-                    "avfoundation",
-                    "-i",
-                    ":default",
-                    "-ac",
-                    "1",
-                    "-ar",
-                    "24000",
-                    "-c:a",
-                    "pcm_s16le",
-                    str(recording),
-                ],
-                start_new_session=True,
-            )
-            try:
-                try:
-                    status = process.wait()
-                except KeyboardInterrupt:
-                    process.send_signal(signal.SIGINT)
-                    process.wait()
-                    status = 0  # ffmpeg may return 255 when stopped by SIGINT.
-            finally:
-                if process.poll() is None:
-                    process.kill()
-                    process.wait()
-            if status != 0:
-                raise ValueError(f"ffmpeg failed (exit status {status})")
-            try:
-                with wave.open(str(recording), "rb") as audio:
-                    if audio.getnframes() == 0:
-                        raise ValueError("No audio was recorded")
-            except (FileNotFoundError, wave.Error) as exc:
-                raise ValueError("No valid WAV was recorded") from exc
-            try:
-                print("Transcribing with MLX-Audio ...", flush=True)
-                suggestion = transcribe(recording)
-            except Exception as exc:  # noqa: BLE001 - MLX/model downloads can fail in many ways.
-                print(
-                    f"Transcription unavailable ({exc}); enter text manually.",
-                    file=sys.stderr,
-                )
-                suggestion = ""
-            transcript = edit_transcript(suggestion)
-            if not transcript:
-                raise ValueError("Transcript must not be empty; recording discarded")
-
-            number = 1
-            while True:
-                base = directory / f"reference-{number:03d}"
-                wav, txt, metadata = (
-                    base.with_suffix(".wav"),
-                    base.with_suffix(".txt"),
-                    base.with_suffix(".json"),
-                )
-                if not any(path.exists() for path in (wav, txt, metadata)):
-                    break
-                number += 1
-            txt.write_text(transcript + "\n", encoding="utf-8")
-            metadata.write_text(
-                json.dumps({"language": language}) + "\n", encoding="utf-8"
-            )
-            recording.replace(wav)
-            print(f"Saved {wav}, {txt} and {metadata}")
+            record_audio(recording)
+            transcript = get_transcript(recording)
+            save_reference(directory, recording, transcript, language)
     except (OSError, ValueError, EOFError, KeyboardInterrupt) as exc:
         print(f"Recording not saved: {exc}", file=sys.stderr)
         return 1
