@@ -1,19 +1,7 @@
-#! /usr/bin/env -S uv run --script
+#!/usr/bin/env python3
 #
 # Get current mlx-audio commit
 # git ls-remote https://github.com/Blaizzy/mlx-audio.git refs/heads/main | awk '{print $1}'
-#
-# /// script
-# requires-python = ">=3.14"
-# dependencies = [
-#     "mlx-audio",
-#     "transformers",
-#     "typer",
-#     "numpy",
-#     "soundfile",
-#     "scipy",
-# ]
-# ///
 
 import sys
 

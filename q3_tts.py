@@ -1,16 +1,4 @@
-#! /usr/bin/env -S uv run --script
-#
-# /// script
-# requires-python = ">=3.14"
-# dependencies = [
-#     "transformers>=5.0.0rc1",
-#     "mlx-audio>=0.3.0",
-#     "typer",
-#     "numpy",
-#     "soundfile",
-#     "scipy",
-# ]
-# ///
+#!/usr/bin/env python3
 #
 # Uses https://qwen3-tts.com to locally generate emotional shaped speech or clone a voice from 3-4 seconds of audio.
 import subprocess

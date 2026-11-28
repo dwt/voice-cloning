@@ -1,17 +1,4 @@
-#! /usr/bin/env -S uv run --script
-#
-# /// script
-# requires-python = ">=3.14"
-# dependencies = [
-#     "transformers>=5.0.0rc1",
-#     "mlx-audio>=0.3.0",
-#     "typer",
-#     "numpy",
-#     "soundfile",
-#     "scipy",
-#     "torch",
-# ]
-# ///
+#!/usr/bin/env python3
 """Compare voice-cloning + steering TTS models supported by mlx-audio."""
 
 from __future__ import annotations
