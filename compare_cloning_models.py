@@ -19,6 +19,8 @@ import soundfile as sf
 import typer
 from scipy.signal import resample_poly
 
+from voice_reference import resolve_voice
+
 try:
     import mlx.core as mx
 except Exception:  # mlx might not be importable until script deps are installed
@@ -583,9 +585,15 @@ def main(
         typer.Option("--output-dir", help="Directory for --all outputs."),
     ] = "comparisons",
     language: Annotated[
-        str,
-        typer.Option("-l", "--language", help="Language for TTS."),
-    ] = "English",
+        str | None,
+        typer.Option("-l", "--language", help="Language for TTS (default: English)."),
+    ] = None,
+    voice: Annotated[
+        Path | None,
+        typer.Option(
+            "--voice", help="Speaker directory; use its newest complete reference."
+        ),
+    ] = None,
     instruct: Annotated[
         str | None,
         typer.Option(
@@ -595,9 +603,12 @@ def main(
         ),
     ] = DEFAULT_INSTRUCT,
     ref_audio: Annotated[
-        str,
-        typer.Option("--ref-audio", help="Reference WAV/audio file used for cloning."),
-    ] = "martin.wav",
+        str | None,
+        typer.Option(
+            "--ref-audio",
+            help="Reference WAV/audio file used for cloning (default: martin.wav).",
+        ),
+    ] = None,
     ref_text: Annotated[
         str | None,
         typer.Option(
@@ -607,7 +618,7 @@ def main(
     ref_text_file: Annotated[
         str | None,
         typer.Option("--ref-text-file", help="File containing reference transcript."),
-    ] = "martin.txt",
+    ] = None,
     verbose: Annotated[
         bool,
         typer.Option("-v", "--verbose", help="Enable verbose output."),
@@ -627,15 +638,34 @@ def main(
         raise typer.BadParameter("--play and --output cannot be used together")
 
     resolved_text = resolve_text(text)
-    ref_audio_path = Path(ref_audio)
-    if not ref_audio_path.exists():
-        raise typer.BadParameter(f"Reference audio file not found: {ref_audio}")
+    if voice is not None:
+        if any(
+            value is not None
+            for value in (ref_audio, ref_text, ref_text_file, language)
+        ):
+            raise typer.BadParameter(
+                "--voice cannot be combined with --ref-audio, --ref-text, --ref-text-file or --language"
+            )
+        try:
+            ref_audio_path, ref_text, language = resolve_voice(voice)
+        except ValueError as exc:
+            raise typer.BadParameter(str(exc)) from exc
+        ref_text_file = str(ref_audio_path.with_suffix(".txt"))
+    else:
+        ref_audio_path = Path(ref_audio or "martin.wav")
+        if ref_text_file is None and ref_text is None:
+            ref_text_file = "martin.txt"
+        language = language or "English"
+    if not ref_audio_path.is_file():
+        raise typer.BadParameter(f"Reference audio file not found: {ref_audio_path}")
 
     needs_ref_text = any(MODEL_SPECS[alias].needs_ref_text for alias in aliases)
-    resolved_ref_text = None
-    if needs_ref_text or ref_text is not None:
-        resolved_ref_text = resolve_ref_text(ref_text, ref_text_file)
-    elif ref_text_file is not None and Path(ref_text_file).exists():
+    resolved_ref_text = ref_text if voice is not None else None
+    if voice is None and (
+        needs_ref_text
+        or ref_text is not None
+        or (ref_text_file is not None and Path(ref_text_file).exists())
+    ):
         resolved_ref_text = resolve_ref_text(ref_text, ref_text_file)
 
     request = GenerateRequest(

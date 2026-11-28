@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import json
 import re
 import subprocess
 import sys
@@ -15,6 +14,8 @@ from typing import Annotated
 import numpy as np
 import soundfile as sf
 import typer
+
+from voice_reference import resolve_voice
 
 
 @dataclass(frozen=True)
@@ -76,6 +77,74 @@ def eprint(*args, **kwargs) -> None:
     print(*args, file=sys.stderr, **kwargs)
 
 
+def select_model() -> str:
+    choices = "".join(f"{alias}\t{spec.model_id}\n" for alias, spec in MODELS.items())
+    try:
+        result = subprocess.run(
+            ["fzf", "--prompt=Model> "],
+            input=choices,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+    except FileNotFoundError as exc:
+        raise typer.BadParameter("fzf is required without --model") from exc
+    if result.returncode != 0 or not result.stdout.strip():
+        eprint("No model selected")
+        raise typer.Exit(1)
+    alias = result.stdout.strip().split("\t", 1)[0]
+    if alias not in MODELS:
+        raise typer.BadParameter(f"Unknown model selected: {alias}")
+    return alias
+
+
+def select_voice(root: Path = Path("var")) -> Path:
+    speakers = {}
+    if root.is_dir():
+        for directory in root.iterdir():
+            if directory.is_dir():
+                try:
+                    resolve_voice(directory)
+                except ValueError:
+                    continue
+                speakers[directory.name] = directory
+    if not speakers:
+        raise typer.BadParameter(
+            f"No complete voice references in {root}/; use --voice or --ref-audio"
+        )
+    try:
+        result = subprocess.run(
+            ["fzf", "--prompt=Voice> "],
+            input="".join(f"{name}\n" for name in sorted(speakers)),
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+    except FileNotFoundError as exc:
+        raise typer.BadParameter(
+            "fzf is required without --voice or --ref-audio"
+        ) from exc
+    if result.returncode != 0 or not result.stdout.strip():
+        eprint("No voice selected")
+        raise typer.Exit(1)
+    name = result.stdout.strip()
+    if name not in speakers:
+        raise typer.BadParameter(f"Unknown voice selected: {name}")
+    return speakers[name]
+
+
+def resolve_spoken_text(text: str | None) -> str:
+    if text is None:
+        try:
+            text = input("Text to speak: ") if sys.stdin.isatty() else sys.stdin.read()
+        except EOFError as exc:
+            raise typer.BadParameter("Text must not be empty") from exc
+    text = text.strip()
+    if not text:
+        raise typer.BadParameter("Text must not be empty")
+    return text
+
+
 def play_audio(audio, sample_rate: int) -> None:
     with tempfile.NamedTemporaryFile(suffix=".wav") as temp_file:
         sf.write(temp_file.name, np.asarray(audio), sample_rate)
@@ -91,30 +160,6 @@ def save_audio(audio, sample_rate: int, path: Path) -> Path:
         index += 1
     sf.write(candidate, np.asarray(audio), sample_rate)
     return candidate
-
-
-def resolve_voice(directory: Path) -> tuple[Path, str, str]:
-    """Select the newest complete reference from record_voice.py's contract."""
-    if not directory.is_dir():
-        raise ValueError(f"Voice directory not found: {directory}")
-    references = (
-        wav
-        for wav in directory.glob("reference-*.wav")
-        if re.fullmatch(r"reference-\d{3,}\.wav", wav.name)
-    )
-    for wav in sorted(references, key=lambda path: int(path.stem[10:]), reverse=True):
-        txt = wav.with_suffix(".txt")
-        metadata = wav.with_suffix(".json")
-        if not txt.is_file() or not metadata.is_file():
-            continue
-        try:
-            language = json.loads(metadata.read_text(encoding="utf-8"))["language"]
-            transcript = txt.read_text(encoding="utf-8").strip()
-        except OSError, UnicodeError, ValueError, KeyError, TypeError:
-            continue
-        if isinstance(language, str) and language and transcript:
-            return wav, transcript, language.lower()
-    raise ValueError(f"No complete reference (WAV/TXT/JSON) in {directory}")
 
 
 def steering_kwargs(
@@ -143,21 +188,21 @@ def steering_kwargs(
                 raise ValueError("OmniVoice expects a tag such as [sigh]")
             kwargs["text"] = f"{steering} {text}"
     elif "chatterbox" in model_id:
-        kwargs["lang_code"] = "de"
+        kwargs["lang_code"] = language
         value = float(steering) if steering else 0.1
         if not 0 <= value <= 1:
             raise ValueError("Chatterbox exaggeration must be between 0 and 1")
         kwargs["exaggeration"] = value
     elif "Ming-3.0" in model_id:
-        kwargs.update(lang_code="de", instruct=steering)
+        kwargs.update(lang_code=language, instruct=steering)
     elif "Reverb" in model_id or "ZONOS3" in model_id:
-        kwargs["lang_code"] = "de"
+        kwargs["lang_code"] = language
         value = float(steering) if steering else 1.0
         if not 0 < value < float("inf"):
             raise ValueError("Speed must be a finite number greater than 0")
         kwargs["speed"] = value
     elif "MOSS-TTS-v1.5" in model_id:
-        kwargs["language"] = "German"
+        kwargs["language"] = {"de": "German", "en": "English"}[language]
         if steering:
             if not re.fullmatch(r"\[pause (?:\d+(?:\.\d+)?|\.\d+)s\]", steering):
                 raise ValueError("MOSS expects a pause such as [pause 1.2s]")
@@ -172,8 +217,9 @@ def generate_once(
     ref_audio: Path,
     ref_text: str | None,
     steering: str | None,
+    language: str = "de",
 ):
-    kwargs = steering_kwargs(spec, text, steering)
+    kwargs = steering_kwargs(spec, text, steering, language)
     kwargs["ref_audio"] = str(ref_audio)
     if spec.needs_ref_text:
         kwargs["ref_text"] = ref_text
@@ -194,6 +240,7 @@ def steering_loop(
     ref_audio: Path,
     ref_text: str | None,
     *,
+    language: str = "de",
     save: bool = True,
     output_dir: Path = Path("comparisons/steer-loop"),
 ) -> None:
@@ -214,7 +261,7 @@ def steering_loop(
             previous = steering
         try:
             audio, sample_rate = generate_once(
-                model, spec, text, ref_audio, ref_text, steering
+                model, spec, text, ref_audio, ref_text, steering, language
             )
         except Exception as exc:  # noqa: BLE001 - keep the interactive session alive after model errors
             eprint(f"ERROR generating audio: {type(exc).__name__}: {exc}")
@@ -232,26 +279,44 @@ def steering_loop(
 def main(
     text: Annotated[
         str | None,
-        typer.Argument(help="Fixed German text to speak; otherwise read from stdin."),
+        typer.Argument(
+            help="Text to speak; otherwise prompt in a terminal or read from stdin."
+        ),
     ] = None,
     model: Annotated[
-        str, typer.Option("--model", "-m", help="Steering model alias.")
-    ] = "voxcpm2",
+        str | None,
+        typer.Option(
+            "--model", "-m", help="Steering model alias; otherwise select with fzf."
+        ),
+    ] = None,
+    list_models: Annotated[
+        bool, typer.Option("--list-models", help="List supported models and exit.")
+    ] = False,
     voice: Annotated[
         Path | None,
         typer.Option(
             "--voice",
-            help="Directory of reference WAV/TXT/JSON pairs from record_voice.py.",
+            help="Speaker directory; otherwise select a speaker from var/ with fzf.",
         ),
     ] = None,
     ref_audio: Annotated[
-        Path | None, typer.Option("--ref-audio", help="Reference recording to clone.")
+        Path | None,
+        typer.Option("--ref-audio", help="Custom reference recording; no default."),
     ] = None,
     ref_text: Annotated[
-        str | None, typer.Option("--ref-text", help="Exact reference transcript.")
+        str | None,
+        typer.Option("--ref-text", help="Exact transcript for custom reference."),
     ] = None,
     ref_text_file: Annotated[
-        Path | None, typer.Option("--ref-text-file", help="Transcript file.")
+        Path | None,
+        typer.Option("--ref-text-file", help="Transcript file for custom reference."),
+    ] = None,
+    language: Annotated[
+        str | None,
+        typer.Option(
+            "--language",
+            help="Output language (de/en; default: voice language or de for custom audio).",
+        ),
     ] = None,
     output_dir: Annotated[
         Path, typer.Option("--output-dir", help="Directory for saved takes.")
@@ -263,30 +328,53 @@ def main(
         ),
     ] = True,
 ) -> None:
-    """Experiment with a cloned German voice and model-specific steering."""
-    if model not in MODELS:
+    """Experiment with a cloned voice and model-specific steering.
+
+    Without --voice or custom reference options, select a speaker from var/ with fzf.
+    Audio, transcript and language come from the selected speaker directory.
+    Do not combine --voice with --ref-audio, --ref-text or --ref-text-file.
+    --language overrides the output language, not the language stored with the voice.
+    Use --ref-audio with --ref-text or --ref-text-file for a custom reference.
+    """
+    if list_models:
+        for alias, spec in MODELS.items():
+            print(f"{alias}\t{spec.model_id}")
+        return
+    if model is not None and model not in MODELS:
         raise typer.BadParameter(
             f"Unknown model {model!r}. Available: {', '.join(MODELS)}"
         )
-    if voice is not None:
-        if ref_audio is not None or ref_text is not None or ref_text_file is not None:
-            raise typer.BadParameter(
-                "--voice cannot be combined with --ref-audio, --ref-text or --ref-text-file"
-            )
+    explicit_reference = any(
+        value is not None for value in (ref_audio, ref_text, ref_text_file)
+    )
+    if voice is not None and explicit_reference:
+        raise typer.BadParameter(
+            "--voice cannot be combined with --ref-audio, --ref-text or --ref-text-file"
+        )
+    if voice is not None or not explicit_reference:
         try:
-            ref_audio, ref_text = resolve_voice(voice)
+            ref_audio, ref_text, reference_language = resolve_voice(
+                voice if voice is not None else select_voice()
+            )
         except ValueError as exc:
             raise typer.BadParameter(str(exc)) from exc
-        eprint(f"Voice reference: {ref_audio}")
+        eprint(f"Voice reference: {ref_audio} ({reference_language})")
+        language = language or reference_language
     else:
-        ref_audio = ref_audio or Path("martin.wav")
-        ref_text_file = ref_text_file or Path("martin.txt")
+        if ref_audio is None:
+            raise typer.BadParameter("--ref-audio is required for a custom reference")
+        language = language or "de"
+    if language not in {"de", "en"}:
+        raise typer.BadParameter(f"Unsupported language {language!r}; use de or en")
     if not ref_audio.is_file():
         raise typer.BadParameter(f"Reference audio not found: {ref_audio}")
+    if model is None:
+        model = select_model()
     spec = MODELS[model]
+    eprint(f"Selected model: {model} ({spec.model_id})")
     if spec.needs_ref_text:
         if ref_text is None:
-            if not ref_text_file.is_file():
+            if ref_text_file is None or not ref_text_file.is_file():
                 raise typer.BadParameter(
                     f"Reference transcript not found: {ref_text_file}"
                 )
@@ -294,12 +382,11 @@ def main(
         if not ref_text or not ref_text.strip():
             raise typer.BadParameter("Reference transcript must not be empty")
 
-    spoken_text = (text if text is not None else sys.stdin.read()).strip()
-    if not spoken_text:
-        raise typer.BadParameter("Text must not be empty")
+    spoken_text = resolve_spoken_text(text)
 
     from mlx_audio.tts.utils import load_model
 
+    eprint(f"Language: {language}")
     eprint(f"Loading {model}: {spec.model_id}")
     loaded_model = load_model(spec.model_id)
     eprint(f"Text: {spoken_text}")
@@ -309,6 +396,7 @@ def main(
         spoken_text,
         ref_audio,
         ref_text,
+        language=language,
         save=save,
         output_dir=output_dir,
     )

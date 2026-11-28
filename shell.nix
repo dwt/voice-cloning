@@ -8,6 +8,7 @@ pkgs.mkShell {
   packages = with pkgs; [
     python
     uv
+    fzf
   ];
 
   shellHook = ''

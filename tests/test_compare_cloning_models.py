@@ -1,4 +1,3 @@
-
 import importlib.util
 import json
 import sys
@@ -7,6 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import typer
+from typer.testing import CliRunner
 
 MODULE_PATH = Path(__file__).resolve().parents[1] / "compare_cloning_models.py"
 spec = importlib.util.spec_from_file_location("compare_cloning_models", MODULE_PATH)
@@ -139,6 +139,83 @@ def test_write_manifest_records_runs(tmp_path):
     assert data["text"] == "Hello"
     assert data["runs"][0]["alias"] == "fake"
     assert data["runs"][0]["status"] == "ok"
+
+
+def test_voice_uses_latest_reference_and_language(tmp_path, monkeypatch):
+    for number, language in ((1, "de"), (2, "en")):
+        base = tmp_path / f"reference-{number:03d}"
+        base.with_suffix(".wav").write_bytes(b"audio")
+        base.with_suffix(".txt").write_text(f"recording {number}\n")
+        base.with_suffix(".json").write_text(json.dumps({"language": language}))
+    (tmp_path / "reference-003.wav").write_bytes(b"incomplete")
+    requests = []
+
+    def fake_run(spec, request, output, play):
+        requests.append(request)
+        return compare.RunResult(
+            spec.alias, spec.model_id, "ok", str(output), 24000, 1.0
+        )
+
+    monkeypatch.setattr(compare, "run_one", fake_run)
+    app = typer.Typer()
+    app.command()(compare.main)
+    result = CliRunner().invoke(
+        app, ["--model", "voxcpm2", "--voice", str(tmp_path), "Hello"]
+    )
+    assert result.exit_code == 0, result.output
+    assert requests[0].ref_audio == tmp_path / "reference-002.wav"
+    assert requests[0].ref_text == "recording 2"
+    assert requests[0].language == "en"
+
+
+def test_explicit_ref_text_still_works(tmp_path, monkeypatch):
+    ref = tmp_path / "ref.wav"
+    ref.write_bytes(b"audio")
+    requests = []
+
+    def fake_run(spec, request, output, play):
+        requests.append(request)
+        return compare.RunResult(
+            spec.alias, spec.model_id, "ok", str(output), 24000, 1.0
+        )
+
+    monkeypatch.setattr(compare, "run_one", fake_run)
+    app = typer.Typer()
+    app.command()(compare.main)
+    result = CliRunner().invoke(
+        app,
+        [
+            "--model",
+            "voxcpm2",
+            "--ref-audio",
+            str(ref),
+            "--ref-text",
+            "Wortlaut",
+            "Hallo",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert requests[0].ref_text == "Wortlaut"
+    assert requests[0].language == "English"
+
+
+def test_voice_rejects_explicit_reference(tmp_path):
+    app = typer.Typer()
+    app.command()(compare.main)
+    result = CliRunner().invoke(
+        app,
+        [
+            "--model",
+            "voxcpm2",
+            "--voice",
+            str(tmp_path),
+            "--ref-audio",
+            "other.wav",
+            "Hello",
+        ],
+    )
+    assert result.exit_code != 0
+    assert "--voice" in result.output
 
 
 if __name__ == "__main__":

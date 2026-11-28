@@ -13,6 +13,8 @@ import typer
 from mlx_audio.tts.utils import load_model
 from scipy.signal import resample_poly
 
+from voice_reference import resolve_voice
+
 try:
     import mlx.core as mx
 except (
@@ -243,13 +245,19 @@ def main(
             help="Enable voice cloning using a reference audio + reference text",
         ),
     ] = False,
+    voice: Annotated[
+        Path | None,
+        typer.Option(
+            "--voice", help="Speaker directory; clone its newest complete reference."
+        ),
+    ] = None,
     ref_audio: Annotated[
-        str,
+        str | None,
         typer.Option(
             "--ref-audio",
             help="Reference WAV/Audio file used for cloning (default: martin.wav)",
         ),
-    ] = "martin.wav",
+    ] = None,
     ref_text: Annotated[
         str | None,
         typer.Option(
@@ -258,12 +266,12 @@ def main(
         ),
     ] = None,
     ref_text_file: Annotated[
-        str,
+        str | None,
         typer.Option(
             "--ref-text-file",
             help="Path to file containing reference transcript (default: martin.txt)",
         ),
-    ] = "martin.txt",
+    ] = None,
     verbose: Annotated[
         bool,
         typer.Option("-v", "--verbose", help="Enable verbose output"),
@@ -297,14 +305,30 @@ def main(
         raise typer.BadParameter("--play and --output cannot be used together")
 
     text = resolve_text(text)
+    if voice is not None and not clone:
+        raise typer.BadParameter("--voice requires --clone")
 
     if clone:
+        if voice is not None:
+            if any(value is not None for value in (ref_audio, ref_text, ref_text_file)):
+                raise typer.BadParameter(
+                    "--voice cannot be combined with --ref-audio, --ref-text or --ref-text-file"
+                )
+            try:
+                selected_audio, ref_text_resolved, _language = resolve_voice(voice)
+            except ValueError as exc:
+                raise typer.BadParameter(str(exc)) from exc
+            ref_audio = str(selected_audio)
+        else:
+            ref_audio = ref_audio or "martin.wav"
+            ref_text_resolved = resolve_ref_text(
+                ref_text, ref_text_file or ("martin.txt" if ref_text is None else None)
+            )
         if verbose:
             eprint(f"Loading clone model: {CLONE_MODEL_ID}")
             eprint(f"Clone prompt text: {text!r}")
         model = load_model(CLONE_MODEL_ID)
 
-        ref_text_resolved = resolve_ref_text(ref_text, ref_text_file)
         if verbose:
             eprint(f"Reference transcript: {ref_text_resolved!r}")
 
