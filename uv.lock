@@ -54,12 +54,12 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "mlx-audio", specifier = ">=0.3.0" },
+    { name = "mlx-audio" },
     { name = "numpy" },
     { name = "scipy" },
     { name = "soundfile" },
     { name = "torch" },
-    { name = "transformers", specifier = ">=5.0.0rc1" },
+    { name = "transformers" },
     { name = "typer" },
 ]
 
