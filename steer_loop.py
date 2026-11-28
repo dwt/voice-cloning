@@ -23,6 +23,13 @@ class ModelSpec:
     model_id: str
     help: str
     needs_ref_text: bool = True
+    example_steering: str | None = None
+
+
+HIGGS_DEFAULT_TEXT = (
+    "<|prosody:expressive_high|>Aussprache <|prosody:pause|> "
+    "<|sfx:cough|>ahem, mit verschiedenen prosodien."
+)
 
 
 MODELS = {
@@ -30,45 +37,53 @@ MODELS = {
         "mlx-community/VoxCPM2-8bit",
         "VoxCPM2: free-form voice/delivery description, e.g. Speak slowly, warmly, with a deep voice.",
         needs_ref_text=False,
+        example_steering="Speak warmly, with restrained excitement.",
     ),
     "higgs-v3": ModelSpec(
         "bosonai/higgs-audio-v3-tts-4b",
-        "Higgs v3: inline tokens, e.g. <|emotion:fear|><|prosody:expressive_high|>.\n"
+        "Higgs v3: edit the whole text with inline tokens, e.g. <|emotion:fear|><|prosody:expressive_high|>.\n"
         "See Higgs-Control-Tokens.md for the available tokens.",
     ),
     "fish-drama3": ModelSpec(
         "mlx-community/fish-audio-drama-3-4bit",
         "Fish Drama 3: delivery cue at the start, e.g. [whispers], [sighs], [laughs].\n"
         "The 4-bit checkpoint needs about 26 GB peak memory on an M3 Max.",
+        example_steering="[whispers]",
     ),
     "omnivoice": ModelSpec(
         "mlx-community/OmniVoice-bf16",
         "OmniVoice: limited nonverbal tags, e.g. [sigh], [laughter].\n"
         "Tags are documented, but their effect on German speech is not guaranteed.",
+        example_steering="[sigh]",
     ),
     "chatterbox": ModelSpec(
         "mlx-community/chatterbox-multilingual-v3",
         "Chatterbox multilingual v3: emotion exaggeration from 0 to 1, e.g. 0.1 or 0.9.",
         needs_ref_text=False,
+        example_steering="0.7",
     ),
     "ming3-dense": ModelSpec(
         "mlx-community/Ming-3.0-tts-0.5B-bf16",
         "Ming 3.0 Dense: free-form delivery instruction, e.g. Speak calmly and softly.\n"
         "For structured emotion/speed controls, use the model's ming3_instruction() API.",
+        example_steering="Speak slowly and warmly.",
     ),
     "reverb": ModelSpec(
         "nativ-community/Reverb-TTS-bf16",
         "Reverb: speaking speed multiplier > 0, e.g. 0.8 or 1.2. Weights: CC BY-NC 4.0.",
+        example_steering="0.85",
     ),
     "zonos3-mini": ModelSpec(
         "mlx-community/ZONOS3-Mini",
         "ZONOS3-Mini: speaking speed multiplier > 0, e.g. 0.8 or 1.2. No free-form emotion control in MLX.",
         needs_ref_text=False,
+        example_steering="0.85",
     ),
     "moss-v1.5": ModelSpec(
         "OpenMOSS-Team/MOSS-TTS-v1.5",
         "MOSS-TTS v1.5: inline pause at the start, e.g. [pause 1.2s]. No free-form emotion control.",
         needs_ref_text=False,
+        example_steering="[pause 1.2s]",
     ),
 }
 
@@ -133,10 +148,13 @@ def select_voice(root: Path = Path("var")) -> Path:
     return speakers[name]
 
 
-def resolve_spoken_text(text: str | None) -> str:
+def resolve_spoken_text(text: str | None, default: str | None = None) -> str:
     if text is None:
         try:
-            text = input("Text to speak: ") if sys.stdin.isatty() else sys.stdin.read()
+            if sys.stdin.isatty():
+                text = edit_prompt("Text to speak: ", default)
+            else:
+                text = sys.stdin.read()
         except EOFError as exc:
             raise typer.BadParameter("Text must not be empty") from exc
     text = text.strip()
@@ -233,6 +251,24 @@ def generate_once(
     return audio, sample_rate
 
 
+def edit_prompt(prompt: str, default: str | None) -> str:
+    if default is None:
+        return input(prompt).strip()
+    if sys.stdin.isatty():
+        import readline
+
+        readline.set_startup_hook(lambda: readline.insert_text(default))
+        try:
+            return input(prompt).strip() or default
+        finally:
+            readline.set_startup_hook()
+    return input(f"{prompt}[{default}]: ").strip() or default
+
+
+def edit_higgs_text(text: str) -> str:
+    return edit_prompt("higgs text> ", text)
+
+
 def steering_loop(
     model,
     spec: ModelSpec,
@@ -244,21 +280,31 @@ def steering_loop(
     save: bool = True,
     output_dir: Path = Path("comparisons/steer-loop"),
 ) -> None:
-    previous: str | None = None
+    previous = spec.example_steering
     counter = 1
+    higgs = "higgs-audio-v3" in spec.model_id
     while True:
         eprint(spec.help)
-        eprint("Enter = default steering, . = repeat previous, q = quit")
+        if higgs:
+            eprint("Edit the whole text; Enter = repeat, Ctrl-C = quit")
+        else:
+            eprint("Enter = suggested steering, . = repeat previous, Ctrl-C = quit")
         try:
-            command = input("steering> ").strip()
+            command = (
+                edit_higgs_text(text) if higgs else edit_prompt("steering> ", previous)
+            )
         except EOFError, KeyboardInterrupt:
             eprint("\nbye")
             return
         if command.lower() in {"q", "quit", "exit"}:
             return
-        steering = previous if command == "." else command or None
-        if command != ".":
-            previous = steering
+        if higgs:
+            text = command
+            steering = None
+        else:
+            steering = previous if command == "." else command or None
+            if command != ".":
+                previous = steering
         try:
             audio, sample_rate = generate_once(
                 model, spec, text, ref_audio, ref_text, steering, language
@@ -382,7 +428,9 @@ def main(
         if not ref_text or not ref_text.strip():
             raise typer.BadParameter("Reference transcript must not be empty")
 
-    spoken_text = resolve_spoken_text(text)
+    spoken_text = resolve_spoken_text(
+        text, default=HIGGS_DEFAULT_TEXT if model == "higgs-v3" else None
+    )
 
     from mlx_audio.tts.utils import load_model
 

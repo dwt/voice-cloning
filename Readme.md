@@ -52,7 +52,7 @@ Erzeugt fünf neutrale Klone (Qwen3 Base, VoxCPM2, Higgs v3, Ming 3.0 Dense, Aud
 
 ## Interaktiver Steering Loop
 
-`./steer_loop.py --list-models` zeigt alle unterstützten Modellnamen und IDs. Ohne `--model` wählst du ein Modell mit `fzf`. Mit `--model voxcpm2` überspringst du die Auswahl. Ohne Sprechtext als Argument zeigt das Skript nach der Sprecher- und Modellauswahl `Text to speak: ` an. Gepipter Text wird weiterhin bis EOF gelesen.
+`./steer_loop.py --list-models` zeigt alle unterstützten Modellnamen und IDs. Ohne `--model` wählst du ein Modell mit `fzf`. Mit `--model voxcpm2` überspringst du die Auswahl. Ohne Sprechtext als Argument zeigt das Skript nach der Sprecher- und Modellauswahl `Text to speak: ` an. Bei Higgs steht dort ein bearbeitbarer Beispielsatz mit Inline-Tokens. Gepipter Text wird weiterhin bis EOF gelesen.
 
 Ohne `--voice` oder `--ref-*` wählst du mit `fzf` einen Sprecher aus `var/`. Das Menü zeigt nur Verzeichnisse mit vollständigen Referenzpaaren. Mit `--voice var/martin` überspringst du die Sprecherauswahl. Das Modell wird beim Start einmal geladen. Vor jeder Eingabe erscheint die passende Hilfe; jede Ausgabe wird mit `afplay` abgespielt. WAV-Dateien werden zusätzlich unter `comparisons/steer-loop` gespeichert (`--no-save` deaktiviert nur das Speichern).
 
@@ -76,19 +76,18 @@ Für Fish Drama 3:
 ./steer_loop.py --model fish-drama3 "Hallo, das ist ein Test meiner geklonten Stimme."
 ```
 
-Dann z.B. `[whispers]` eingeben. Chatterbox erwartet stattdessen einen Expressivitätswert zwischen `0` und `1`, Reverb und ZONOS3-Mini einen positiven Tempofaktor, MOSS v1.5 einen Pausen-Tag wie `[pause 1.2s]`. Eingabe `.` wiederholt den letzten Versuch; `q` beendet den Loop.
+Für jedes Modell außer Higgs steht ein passendes Beispiel im `steering>`-Prompt. Enter übernimmt den Vorschlag, oder du bearbeitest ihn. Fish Drama 3 schlägt `[whispers]` vor, Chatterbox `0.7`, Reverb und ZONOS3-Mini `0.85`, MOSS v1.5 `[pause 1.2s]`. Bei diesen Modellen wiederholt `.` die letzte Steuerung; Ctrl-C beendet den Loop.
 
 Für Higgs:
 
 ```sh
-./steer_loop.py --model higgs-v3 "Hallo, das ist ein Test meiner geklonten Stimme."
+./steer_loop.py --model higgs-v3
 ```
 
 Verfügbare Higgs Control Tokens: <https://huggingface.co/bosonai/higgs-audio-v3-tts-4b#control-tokens>
 
-Dann z.B.:
+Ohne Textargument erscheint dieser bearbeitbare Vorschlag. Bei jedem weiteren Versuch steht der zuletzt verwendete vollständige Text im Prompt. Setze Control Tokens an die gewünschte Stelle. Enter übernimmt den angezeigten Text erneut; Ctrl-C beendet den Loop.
 
 ```text
-<|emotion:amusement|><|prosody:expressive_high|>
-q
+<|prosody:expressive_high|>Aussprache <|prosody:pause|> <|sfx:cough|>ahem, mit verschiedenen prosodien.
 ```

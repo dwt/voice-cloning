@@ -97,6 +97,146 @@ def test_loop_keeps_model_loaded_and_shows_help_before_every_prompt(
     assert capsys.readouterr().err.count("VoxCPM2:") == 3
 
 
+def test_higgs_default_text_is_offered_before_loading_model(monkeypatch):
+    class TerminalInput(io.StringIO):
+        def isatty(self):
+            return True
+
+    monkeypatch.setattr(module.sys, "stdin", TerminalInput())
+    monkeypatch.setattr("builtins.input", lambda prompt: "")
+    assert module.resolve_spoken_text(None, default=module.HIGGS_DEFAULT_TEXT) == (
+        "<|prosody:expressive_high|>Aussprache <|prosody:pause|> "
+        "<|sfx:cough|>ahem, mit verschiedenen prosodien."
+    )
+
+
+def test_higgs_main_uses_example_as_initial_text(tmp_path, monkeypatch):
+    reference(tmp_path, 1)
+    defaults = []
+    prompts = []
+    monkeypatch.setattr(
+        module,
+        "resolve_spoken_text",
+        lambda text, default=None: defaults.append(default) or default,
+    )
+    for name in ("mlx_audio", "mlx_audio.tts"):
+        monkeypatch.setitem(sys.modules, name, ModuleType(name))
+    utils = ModuleType("mlx_audio.tts.utils")
+    utils.load_model = lambda model_id: object()
+    monkeypatch.setitem(sys.modules, utils.__name__, utils)
+    monkeypatch.setattr(
+        module,
+        "steering_loop",
+        lambda model, spec, text, ref_audio, ref_text, **kwargs: prompts.append(text),
+    )
+    app = typer.Typer()
+    app.command()(module.main)
+    result = CliRunner().invoke(app, ["--voice", str(tmp_path), "--model", "higgs-v3"])
+    assert result.exit_code == 0, result.output
+    assert defaults == [module.HIGGS_DEFAULT_TEXT]
+    assert prompts == [module.HIGGS_DEFAULT_TEXT]
+
+
+def test_higgs_text_is_prefilled_in_terminal(monkeypatch):
+    class TerminalInput(io.StringIO):
+        def isatty(self):
+            return True
+
+    hooks = []
+    inserted = []
+    readline = ModuleType("readline")
+    readline.set_startup_hook = lambda hook=None: hooks.append(hook)
+    readline.insert_text = inserted.append
+    monkeypatch.setitem(sys.modules, "readline", readline)
+    monkeypatch.setattr(module.sys, "stdin", TerminalInput())
+
+    def answer(prompt):
+        hooks[-1]()
+        assert prompt == "higgs text> "
+        return "Geänderter Text"
+
+    monkeypatch.setattr("builtins.input", answer)
+    assert module.edit_higgs_text("Hallo <|emotion:fear|>Welt") == "Geänderter Text"
+    assert inserted == ["Hallo <|emotion:fear|>Welt"]
+    assert hooks[-1] is None
+
+
+@pytest.mark.parametrize(
+    "alias",
+    [
+        "voxcpm2",
+        "fish-drama3",
+        "omnivoice",
+        "chatterbox",
+        "ming3-dense",
+        "reverb",
+        "zonos3-mini",
+        "moss-v1.5",
+    ],
+)
+def test_other_models_offer_working_steering_examples(alias, monkeypatch):
+    prompts = []
+    responses = iter(["", "q"])
+
+    def answer(prompt):
+        prompts.append(prompt)
+        return next(responses)
+
+    monkeypatch.setattr("builtins.input", answer)
+    monkeypatch.setattr(module, "play_audio", lambda audio, rate: None)
+    calls = []
+
+    class Model:
+        def generate(self, **kwargs):
+            calls.append(kwargs)
+            yield SimpleNamespace(audio=np.zeros(10), sample_rate=24000)
+
+    spec = module.MODELS[alias]
+    assert spec.example_steering
+    module.steering_loop(
+        Model(), spec, "Hallo", Path("ref.wav"), "Referenz", save=False
+    )
+    assert len(calls) == 1
+    assert spec.example_steering in prompts[0]
+    assert calls[0] == {
+        **module.steering_kwargs(spec, "Hallo", spec.example_steering),
+        "ref_audio": "ref.wav",
+        **({"ref_text": "Referenz"} if spec.needs_ref_text else {}),
+    }
+
+
+def test_higgs_loop_edits_full_text_and_reuses_last_version(monkeypatch):
+    prompts = []
+    edited = "Hallo <|emotion:amusement|>Welt!"
+    responses = iter([edited, "", "q"])
+
+    def answer(prompt):
+        prompts.append(prompt)
+        return next(responses)
+
+    monkeypatch.setattr("builtins.input", answer)
+    monkeypatch.setattr(module, "play_audio", lambda audio, rate: None)
+    calls = []
+
+    class Model:
+        def generate(self, **kwargs):
+            calls.append(kwargs)
+            yield SimpleNamespace(audio=np.zeros(10), sample_rate=24000)
+
+    module.steering_loop(
+        Model(),
+        module.MODELS["higgs-v3"],
+        "Hallo Welt!",
+        Path("ref.wav"),
+        "Referenz",
+        save=False,
+    )
+    assert [call["text"] for call in calls] == [edited, edited]
+    assert all(call["ref_text"] == "Referenz" for call in calls)
+    assert "Hallo Welt!" in prompts[0]
+    assert edited in prompts[1]
+
+
 def reference(directory, number, *, text="Hallo", language="de", complete=True):
     base = directory / f"reference-{number:03d}"
     base.with_suffix(".wav").write_bytes(b"wav")
@@ -238,7 +378,7 @@ def test_selected_voice_uses_latest_recording(tmp_path, monkeypatch):
     monkeypatch.setattr(module, "select_model", lambda: "ming3-dense")
     events = []
 
-    def spoken_text(text):
+    def spoken_text(text, default=None):
         events.append("text prompt")
         return "Hello"
 
