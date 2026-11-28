@@ -1,5 +1,15 @@
 # Beispiele
 
+## Vergleich mit der mlx-audio-CLI
+
+```sh
+./compare_cli_models.sh martin.wav martin.txt \
+  "Hallo Datengarten, dieser Satz wurde mit meiner geklonten Stimme erzeugt."
+```
+
+Erzeugt fünf neutrale Klone (Qwen3 Base, VoxCPM2, Higgs v3, Ming 3.0 Dense, Audio8) und zwei separat gekennzeichnete Steering-Proben. Jede erzeugte WAV wird sofort mit `afplay` abgespielt. Der Standardordner `comparisons/cli-<Hash>/` hängt vom Inhalt des Shell-Skripts, der Referenz-WAV, der Transkriptdatei und dem Sprechtext ab. Bei unveränderten Eingaben spielt ein erneuter Aufruf vorhandene WAVs nur ab, ohne Modelle zu laden. Alternativ: `./compare_cli_models.sh --play AUSGABEORDNER`. Beim normalen Aufruf werden fehlende WAVs im bestehenden Ordner nachgeneriert; `--play` überspringt sie ohne Generierung. Für eine vollständige Neugenerierung einen neuen Ausgabeordner als viertes Argument angeben. Eine geänderte Version von `mlx-audio` oder der Modelldateien wird nicht mitgehasht. `results.tsv` und die Logs zeigen fehlgeschlagene Generierungen. Das genaue Transkript der Referenzaufnahme muss in der Textdatei stehen. Beim ersten Lauf werden Modelle aus Hugging Face heruntergeladen; dafür ist eine Netzwerkverbindung nötig. Die Läufe laden jedes Modell einzeln; ihre Gesamtdauer ist kein fairer Geschwindigkeitsvergleich.
+
+
 `./q3_tts.py --language german --instruct "Deep voice, first very laid back, then more and more excited"  "Ich bin da sehr unkreativ. Aber wenn wir daran arbeiten wird es bestimmt besser!"  --play`
 `./q3_tts.py --language german --instruct "Mit tiefer sonorer stimme, anfangs ruhig, dann immer aufgeregter"  "Ich bin da sehr unkreativ. Aber wenn wir daran arbeiten wird es bestimmt besser!"  --play`
 
