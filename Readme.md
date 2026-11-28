@@ -1,5 +1,15 @@
 # Beispiele
 
+## Stimmreferenz aufnehmen (macOS)
+
+```sh
+./record_voice.py martin
+```
+
+Benötigt `ffmpeg` und Mikrofonzugriff für das Terminal. Vor der Aufnahme fragt es nach der Sprache (Enter = `de`). Die Aufnahme vom Standardmikrofon läuft bis **Ctrl-C**. Danach schlägt MLX-Audio (Voxtral STT) ein Transkript vor: direkt im Prompt korrigieren oder mit Enter übernehmen. Falls STT nicht verfügbar ist, den Wortlaut selbst eingeben. Das Modell kann beim ersten Mal heruntergeladen werden. Das Skript speichert `var/martin/reference-001.wav` (Mono, 24 kHz, PCM), `reference-001.txt` (UTF-8) und `reference-001.json` (Sprache). Weitere Aufnahmen erhalten fortlaufende Nummern; bei einem Aufnahmefehler oder leerem Transkript bleibt kein neues Referenzpaar zurück. Für das Klonen immer WAV und gleichnamige TXT zusammen verwenden, z. B. `--ref-audio var/martin/reference-001.wav --ref-text-file var/martin/reference-001.txt`. Das Verzeichnis `var/martin/` enthält alle Referenzpaare. `steer_loop.py --voice var/martin` wählt das neueste vollständige deutsche Paar (WAV, TXT und JSON mit `language: de`); die anderen Klon-Skripte erwarten weiterhin einzelne Dateien.
+
+Bei `--voice var/martin` wählt `steer_loop.py` das vollständige deutsche Referenzpaar mit der höchsten Nummer. Ein Paar besteht aus WAV, nicht leerer TXT und JSON mit `"language": "de"`. Unvollständige Paare und Aufnahmen in anderen Sprachen überspringt das Skript. Du musst keine Nummer angeben: Nach einer neuen Aufnahme wird deren Paar automatisch verwendet, sofern es die Bedingungen erfüllt. Ältere Paare bleiben erhalten. Das Modell erhält nur das ausgewählte Paar, nicht alle Aufnahmen zusammen.
+
 ## Vergleich mit der mlx-audio-CLI
 
 ```sh
@@ -37,15 +47,18 @@ Erzeugt fünf neutrale Klone (Qwen3 Base, VoxCPM2, Higgs v3, Ming 3.0 Dense, Aud
 
 ## Interaktiver Steering Loop
 
+Das Modell wird beim Start einmal geladen. Vor jeder Eingabe erscheint die passende Hilfe; jede Ausgabe wird mit `afplay` abgespielt. WAV-Dateien werden zusätzlich unter `comparisons/steer-loop` gespeichert (`--no-save` deaktiviert nur das Speichern).
+
+Verfügbare Modelle: `voxcpm2`, `higgs-v3`, `fish-drama3`, `omnivoice`, `chatterbox`, `ming3-dense`, `reverb`, `zonos3-mini`, `moss-v1.5`. Die Steuerung ist modellabhängig: Freitext, Tags, Expressivität oder Tempo. `fish-drama3` braucht laut MLX-Doku rund 26 GB Peak-RAM mit dem 4-Bit-Checkpoint. Nicht dabei: Qwen3 Base (Klonen ohne öffentliches Steering für dieselbe Stimme), Qwen3 CustomVoice (Steering nur mit Preset-Stimmen) und Ming-3.0 Tiny (deutsches Klonen und Controls sind getrennte Tasks). Die übrigen TTS-Familien wurden nicht pauschal aus „multilingual“ übernommen; entscheidend ist dokumentiertes Deutsch mit gleichzeitigem Klonen und Steering. Die Modellqualität und die Wirkung von Tags auf Deutsch müssen praktisch geprüft werden.
+
 ```sh
 ./steer_loop.py \
   --model voxcpm2 \
-  --ref-audio martin.wav \
-  --ref-text-file martin.txt \
+  --voice var/martin \
   "Hallo, das ist ein Test meiner geklonten Stimme."
 ```
 
-Dann im Prompt z.B. eingeben:
+Alternativ bleiben `--ref-audio martin.wav --ref-text-file martin.txt` verfügbar; diese Optionen lassen sich nicht mit `--voice` kombinieren. Dann im Prompt z.B. eingeben:
 
 ```text
 Speak slowly, warmly, with a deep relaxed voice.
@@ -53,20 +66,13 @@ Speak excitedly, faster, with more energy and a smile.
 q
 ```
 
-Für Fish:
+Für Fish Drama 3:
 
 ```sh
-./steer_loop.py --model fish "Hallo, das ist ein Test meiner geklonten Stimme."
+./steer_loop.py --model fish-drama3 "Hallo, das ist ein Test meiner geklonten Stimme."
 ```
 
-Dann z.B.:
-
-```text
-whisper
-excited
-low voice
-q
-```
+Dann z.B. `[whispers]` eingeben. Chatterbox erwartet stattdessen einen Expressivitätswert zwischen `0` und `1`, Reverb und ZONOS3-Mini einen positiven Tempofaktor, MOSS v1.5 einen Pausen-Tag wie `[pause 1.2s]`. Eingabe `.` wiederholt den letzten Versuch; `q` beendet den Loop.
 
 Für Higgs:
 
