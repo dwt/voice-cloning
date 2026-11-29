@@ -21,6 +21,8 @@ import tempfile
 import wave
 from pathlib import Path
 
+from spectrogram import show_spectrogram
+
 
 def transcribe(recording: Path) -> str:
     from mlx_audio.stt.utils import load
@@ -106,7 +108,7 @@ def get_transcript(recording: Path) -> str:
 
 def save_reference(
     directory: Path, recording: Path, transcript: str, language: str
-) -> None:
+) -> Path:
     number = 1
     while True:
         base = directory / f"reference-{number:03d}"
@@ -122,6 +124,7 @@ def save_reference(
     metadata.write_text(json.dumps({"language": language}) + "\n", encoding="utf-8")
     recording.replace(wav)
     print(f"Saved {wav}, {txt} and {metadata}")
+    return wav
 
 
 def main() -> int:
@@ -134,6 +137,8 @@ def main() -> int:
         default=Path(__file__).resolve().parent / "var",
         help="Directory for speaker folders (default: var/ next to this script)",
     )
+    parser.add_argument("--play", action="store_true", help="Play the saved recording.")
+    parser.add_argument("--show", action="store_true", help="Show a captioned spectrogram via timg.")
     args = parser.parse_args()
     if not re.fullmatch(r"[a-zA-Z0-9_-]+", args.speaker):
         parser.error("speaker must contain only letters, digits, _ or -")
@@ -152,9 +157,17 @@ def main() -> int:
             recording = Path(temporary) / "reference.wav"
             record_audio(recording)
             transcript = get_transcript(recording)
-            save_reference(directory, recording, transcript, language)
+            saved = save_reference(directory, recording, transcript, language)
     except (OSError, ValueError, EOFError, KeyboardInterrupt) as exc:
         print(f"Recording not saved: {exc}", file=sys.stderr)
+        return 1
+    try:
+        if args.show:
+            show_spectrogram(saved, transcript)
+        if args.play:
+            subprocess.run(["afplay", str(saved)], check=True)
+    except (OSError, subprocess.CalledProcessError) as exc:
+        print(f"Recording saved, but output failed: {exc}", file=sys.stderr)
         return 1
     return 0
 

@@ -6,10 +6,11 @@ let
 in
 pkgs.mkShell {
   packages = with pkgs; [
-    python
-    uv
-    fzf
-    ffmpeg
+    python # duh.
+    uv # python dependencies
+    fzf # terminal chooser with live preview
+    ffmpeg # video swiss army knife
+    timg # terminal image viewer
   ];
 
   shellHook = ''

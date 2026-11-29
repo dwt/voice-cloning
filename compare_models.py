@@ -21,6 +21,7 @@ import soundfile as sf
 import typer
 from scipy.signal import resample_poly
 
+from spectrogram import show_spectrogram
 from voice_reference import resolve_voice
 
 try:
@@ -506,13 +507,19 @@ def run_one(
     output_path: Path | None,
     play: bool,
     play_saved: bool = False,
+    show: bool = False,
 ) -> RunResult:
     start = time.perf_counter()
     final_output = None
     try:
         generated = spec.generate(request)
-        if play:
-            play_audio(generated.audio, generated.sample_rate, request.verbose)
+        if play or (show and output_path is None):
+            if show:
+                with tempfile.NamedTemporaryFile(suffix=".wav") as temp_file:
+                    sf.write(temp_file.name, np.array(generated.audio), generated.sample_rate)
+                    show_spectrogram(Path(temp_file.name), request.text)
+            if play:
+                play_audio(generated.audio, generated.sample_rate, request.verbose)
         else:
             if output_path is None:
                 raise typer.BadParameter("No output path provided")
@@ -522,6 +529,8 @@ def run_one(
             final_output = str(written)
             if request.verbose:
                 eprint(f"{spec.alias}: audio saved to {written}")
+            if show:
+                show_spectrogram(written, request.text)
             if play_saved:
                 eprint(f"Playing {spec.alias} ({written}) ...")
                 subprocess.run(["afplay", str(written)], check=True)
@@ -638,15 +647,16 @@ def main(
     ] = False,
     play: Annotated[
         bool,
-        typer.Option("-p", "--play", help="Play output; only valid with one model."),
+        typer.Option("-p", "--play", help="Play output (also with --show)."),
+    ] = False,
+    show: Annotated[
+        bool, typer.Option("--show", help="Show captioned spectrograms via timg.")
     ] = False,
 ):
     """Generate comparable cloned/steered speech outputs across mlx-audio models."""
     aliases = selected_model_aliases(model, run_all)
     if len(aliases) > 1 and output is not None:
         raise typer.BadParameter("--output is only valid when running a single model")
-    if len(aliases) > 1 and play:
-        raise typer.BadParameter("--play is only valid when running a single model")
     if play and output is not None:
         raise typer.BadParameter("--play and --output cannot be used together")
 
@@ -707,7 +717,12 @@ def main(
 
         if verbose:
             eprint(f"Running {alias} ({spec.model_id})")
-        result = run_one(spec, request, output_path, play, play_saved=run_all)
+        result = run_one(
+                    spec, request,
+                    None if (play or show) and not run_all and output is None else output_path,
+                    play and not run_all, play_saved=run_all and (play or not show),
+                    **({"show": True} if show else {}),
+                )
         run_results.append(result)
         if result.status == "error":
             eprint(f"{alias}: {result.error}")

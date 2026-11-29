@@ -13,6 +13,7 @@ import typer
 from mlx_audio.tts.utils import load_model
 from scipy.signal import resample_poly
 
+from spectrogram import show_spectrogram
 from voice_reference import resolve_voice
 
 try:
@@ -188,20 +189,25 @@ def write_or_play(
     output: str | None,
     play: bool,
     verbose: bool,
+    spectrogram: bool = False,
+    text: str = "",
 ) -> None:
-    if play:
+    if play or (spectrogram and output is None):
         with tempfile.NamedTemporaryFile(suffix=".wav", delete=True) as temp_file:
             output_path = Path(temp_file.name)
 
             sf.write(str(output_path), np.array(audio), sample_rate)
 
-            try:
-                subprocess.run(["which", "afplay"], check=True, capture_output=True)
-                subprocess.run(["afplay", str(output_path)], check=True)
-                if verbose:
-                    eprint("Audio played successfully")
-            except subprocess.CalledProcessError:
-                eprint("Failed to play audio - afplay not available or playback failed")
+            if spectrogram:
+                show_spectrogram(output_path, text)
+            if play:
+                try:
+                    subprocess.run(["which", "afplay"], check=True, capture_output=True)
+                    subprocess.run(["afplay", str(output_path)], check=True)
+                    if verbose:
+                        eprint("Audio played successfully")
+                except subprocess.CalledProcessError:
+                    eprint("Failed to play audio - afplay not available or playback failed")
         return
 
     if output is None:
@@ -213,6 +219,8 @@ def write_or_play(
         output_path = get_unique_filename(output_path)
 
     sf.write(str(output_path), np.array(audio), sample_rate)
+    if spectrogram:
+        show_spectrogram(output_path, text)
     if verbose:
         eprint(f"Audio saved to: {output_path}")
 
@@ -280,6 +288,9 @@ def main(
         bool,
         typer.Option("-p", "--play", help="Auto-play generated audio (no file output)"),
     ] = False,
+    spectrogram: Annotated[
+        bool, typer.Option("--show", help="Show a captioned spectrogram via timg.")
+    ] = False,
 ):
     """Generate audio using Qwen3-TTS and MLX Audio.
 
@@ -298,7 +309,7 @@ def main(
       q3_tts.py --clone --ref-audio sample.wav --ref-text "This is what my voice sounds like." "Hello"
     """
     # Default behavior: if neither --play nor --output is provided, play immediately.
-    if not play and output is None:
+    if not play and output is None and not spectrogram:
         play = True
 
     if play and output is not None:
@@ -358,6 +369,8 @@ def main(
         output=output,
         play=play,
         verbose=verbose,
+        spectrogram=spectrogram,
+        text=text,
     )
 
 

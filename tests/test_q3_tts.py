@@ -71,6 +71,21 @@ def test_clone_with_explicit_text_still_works(tmp_path, monkeypatch):
     assert captured["ref_text"] == "Wortlaut"
 
 
+def test_show_replaces_or_combines_with_play(monkeypatch):
+    captured = []
+    monkeypatch.setattr(module, "load_model", lambda _: SimpleNamespace(sample_rate=24000))
+    monkeypatch.setattr(module, "generate_audio", lambda *args, **kwargs: b"audio")
+    monkeypatch.setattr(module, "write_or_play", lambda **kwargs: captured.append(kwargs))
+    app = typer.Typer()
+    app.command()(module.main)
+    for flags, expected_play in ((["--show"], False), (["--show", "--play"], True)):
+        result = CliRunner().invoke(app, [*flags, "Hallo"])
+        assert result.exit_code == 0, result.output
+        assert captured[-1]["spectrogram"] is True
+        assert captured[-1]["play"] is expected_play
+        assert captured[-1]["text"] == "Hallo"
+
+
 def test_voice_requires_clone(tmp_path):
     app = typer.Typer()
     app.command()(module.main)

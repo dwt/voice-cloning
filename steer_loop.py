@@ -15,6 +15,7 @@ import numpy as np
 import soundfile as sf
 import typer
 
+from spectrogram import show_spectrogram
 from voice_reference import resolve_voice
 
 
@@ -280,6 +281,8 @@ def steering_loop(
     language: str = "de",
     save: bool = True,
     output_dir: Path = Path("comparisons/steer-loop"),
+    play: bool = True,
+    show: bool = False,
 ) -> None:
     previous = spec.example_steering
     counter = 1
@@ -321,10 +324,21 @@ def steering_loop(
         if save:
             path = save_audio(audio, sample_rate, output_dir / f"{counter:03d}.wav")
             eprint(f"Saved: {path}")
-        try:
-            play_audio(audio, sample_rate)
-        except (OSError, subprocess.CalledProcessError) as exc:
-            eprint(f"ERROR playing audio: {exc}")
+        if show:
+            try:
+                if save:
+                    show_spectrogram(path, text)
+                else:
+                    with tempfile.NamedTemporaryFile(suffix=".wav") as temporary:
+                        sf.write(temporary.name, np.asarray(audio), sample_rate)
+                        show_spectrogram(Path(temporary.name), text)
+            except (OSError, subprocess.CalledProcessError) as exc:
+                eprint(f"ERROR showing spectrogram: {exc}")
+        if play:
+            try:
+                play_audio(audio, sample_rate)
+            except (OSError, subprocess.CalledProcessError) as exc:
+                eprint(f"ERROR playing audio: {exc}")
         counter += 1
 
 
@@ -375,10 +389,14 @@ def main(
     ] = Path("comparisons/steer-loop"),
     save: Annotated[
         bool,
-        typer.Option(
-            "--save/--no-save", help="Save each take as a WAV; always play it."
-        ),
+        typer.Option("--save/--no-save", help="Save each take as a WAV."),
     ] = True,
+    play: Annotated[
+        bool, typer.Option("--play", help="Play audio (also with --show).")
+    ] = False,
+    show: Annotated[
+        bool, typer.Option("--show", help="Show captioned spectrograms via timg.")
+    ] = False,
 ) -> None:
     """Experiment with a cloned voice and model-specific steering.
 
@@ -455,6 +473,8 @@ def main(
         language=language,
         save=save,
         output_dir=output_dir,
+        play=play or not show,
+        show=show,
     )
 
 
