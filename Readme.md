@@ -1,3 +1,15 @@
+# Kopiere jede Stimme mit 3-5 sekunden aufnahme
+
+- Stimmen kann man jetzt mit lokaler KI leicht klauen
+- 3-5 Sekunden reichen schon für erstaunlich gute Qualität
+- Alles lokal, nur wenig compute nötig
+- Viele Modelle nur wenige Gigabytes groß (<4)
+
+# Weiterführende Links
+
+- https://github.com/Neywa-Labs/mlx-audio
+- https://lucumr.pocoo.org/2026/10/29/qwen3-custom-voices/
+
 # Beispiele
 
 ## Stimmreferenz aufnehmen (macOS)
