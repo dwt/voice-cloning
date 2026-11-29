@@ -9,6 +9,7 @@ pkgs.mkShell {
     python
     uv
     fzf
+    ffmpeg
   ];
 
   shellHook = ''
