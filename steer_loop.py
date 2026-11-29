@@ -30,6 +30,7 @@ HIGGS_DEFAULT_TEXT = (
     "<|prosody:expressive_high|>Aussprache <|prosody:pause|> "
     "<|sfx:cough|>ahem, mit verschiedenen prosodien."
 )
+FISH_DRAMA_DEFAULT_TEXT = "[whispers] Hallo, das ist ein Test meiner geklonten Stimme."
 
 
 MODELS = {
@@ -283,22 +284,27 @@ def steering_loop(
     previous = spec.example_steering
     counter = 1
     higgs = "higgs-audio-v3" in spec.model_id
+    fish_drama = "fish-audio-drama-3" in spec.model_id
+    inline_text = higgs or fish_drama
     while True:
         eprint(spec.help)
-        if higgs:
+        if inline_text:
             eprint("Edit the whole text; Enter = repeat, Ctrl-C = quit")
         else:
             eprint("Enter = suggested steering, . = repeat previous, Ctrl-C = quit")
         try:
-            command = (
-                edit_higgs_text(text) if higgs else edit_prompt("steering> ", previous)
-            )
+            if higgs:
+                command = edit_higgs_text(text)
+            elif fish_drama:
+                command = edit_prompt("fish-drama3 text> ", text)
+            else:
+                command = edit_prompt("steering> ", previous)
         except EOFError, KeyboardInterrupt:
             eprint("\nbye")
             return
         if command.lower() in {"q", "quit", "exit"}:
             return
-        if higgs:
+        if inline_text:
             text = command
             steering = None
         else:
@@ -428,9 +434,11 @@ def main(
         if not ref_text or not ref_text.strip():
             raise typer.BadParameter("Reference transcript must not be empty")
 
-    spoken_text = resolve_spoken_text(
-        text, default=HIGGS_DEFAULT_TEXT if model == "higgs-v3" else None
-    )
+    default_text = {
+        "higgs-v3": HIGGS_DEFAULT_TEXT,
+        "fish-drama3": FISH_DRAMA_DEFAULT_TEXT,
+    }.get(model)
+    spoken_text = resolve_spoken_text(text, default=default_text)
 
     from mlx_audio.tts.utils import load_model
 

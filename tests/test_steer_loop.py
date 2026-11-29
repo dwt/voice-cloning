@@ -110,7 +110,16 @@ def test_higgs_default_text_is_offered_before_loading_model(monkeypatch):
     )
 
 
-def test_higgs_main_uses_example_as_initial_text(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    "alias, expected_default",
+    [
+        ("higgs-v3", module.HIGGS_DEFAULT_TEXT),
+        ("fish-drama3", "[whispers] Hallo, das ist ein Test meiner geklonten Stimme."),
+    ],
+)
+def test_inline_tag_main_uses_example_as_initial_text(
+    alias, expected_default, tmp_path, monkeypatch
+):
     reference(tmp_path, 1)
     defaults = []
     prompts = []
@@ -131,10 +140,10 @@ def test_higgs_main_uses_example_as_initial_text(tmp_path, monkeypatch):
     )
     app = typer.Typer()
     app.command()(module.main)
-    result = CliRunner().invoke(app, ["--voice", str(tmp_path), "--model", "higgs-v3"])
+    result = CliRunner().invoke(app, ["--voice", str(tmp_path), "--model", alias])
     assert result.exit_code == 0, result.output
-    assert defaults == [module.HIGGS_DEFAULT_TEXT]
-    assert prompts == [module.HIGGS_DEFAULT_TEXT]
+    assert defaults == [expected_default]
+    assert prompts == [expected_default]
 
 
 def test_higgs_text_is_prefilled_in_terminal(monkeypatch):
@@ -165,7 +174,6 @@ def test_higgs_text_is_prefilled_in_terminal(monkeypatch):
     "alias",
     [
         "voxcpm2",
-        "fish-drama3",
         "omnivoice",
         "chatterbox",
         "ming3-dense",
@@ -205,9 +213,17 @@ def test_other_models_offer_working_steering_examples(alias, monkeypatch):
     }
 
 
-def test_higgs_loop_edits_full_text_and_reuses_last_version(monkeypatch):
+@pytest.mark.parametrize(
+    "alias, initial, edited",
+    [
+        ("higgs-v3", "Hallo Welt!", "Hallo <|emotion:amusement|>Welt!"),
+        ("fish-drama3", "Hallo Welt!", "[whispers] Hallo [laughs] Welt!"),
+    ],
+)
+def test_inline_tag_loop_edits_full_text_and_reuses_last_version(
+    alias, initial, edited, monkeypatch
+):
     prompts = []
-    edited = "Hallo <|emotion:amusement|>Welt!"
     responses = iter([edited, "", "q"])
 
     def answer(prompt):
@@ -225,16 +241,18 @@ def test_higgs_loop_edits_full_text_and_reuses_last_version(monkeypatch):
 
     module.steering_loop(
         Model(),
-        module.MODELS["higgs-v3"],
-        "Hallo Welt!",
+        module.MODELS[alias],
+        initial,
         Path("ref.wav"),
         "Referenz",
         save=False,
     )
     assert [call["text"] for call in calls] == [edited, edited]
     assert all(call["ref_text"] == "Referenz" for call in calls)
-    assert "Hallo Welt!" in prompts[0]
+    assert initial in prompts[0]
     assert edited in prompts[1]
+    label = "higgs" if alias == "higgs-v3" else "fish-drama3"
+    assert all(prompt.startswith(f"{label} text> ") for prompt in prompts)
 
 
 def reference(directory, number, *, text="Hallo", language="de", complete=True):

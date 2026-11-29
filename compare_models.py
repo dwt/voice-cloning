@@ -9,9 +9,11 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable, Generator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
+from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Annotated, Literal
 
 import numpy as np
@@ -27,9 +29,6 @@ except Exception:  # mlx might not be importable until script deps are installed
     mx = None
 
 
-DEFAULT_INSTRUCT = (
-    "Speak calmly, warmly, with a natural conversational rhythm and a slight smile."
-)
 
 QWEN3_CLONE_MODEL_ID = "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-bf16"
 
@@ -155,7 +154,14 @@ def first_audio_result(results: Generator | list, alias: str):
     result_list = list(results)
     if not result_list:
         raise typer.ClickException(f"{alias}: audio generation failed - no results")
-    return result_list[0]
+    if len(result_list) == 1:
+        return result_list[0]
+    sample_rate = result_list[0].sample_rate
+    if any(result.sample_rate != sample_rate for result in result_list):
+        raise typer.ClickException(f"{alias}: audio chunks have different sample rates")
+    return SimpleNamespace(
+        audio=np.concatenate([np.asarray(result.audio) for result in result_list])
+    )
 
 
 def model_sample_rate(model, fallback: int | None = None) -> int:
@@ -176,6 +182,12 @@ def language_code(language: str) -> str:
         "chinese": "zh",
         "zh": "zh",
     }.get(normalized, normalized or "en")
+
+
+def language_name(language: str) -> str:
+    return {"de": "German", "en": "English", "zh": "Chinese"}.get(
+        language_code(language), language
+    )
 
 
 def ref_audio_as_mx(model, ref_audio: Path, verbose: bool, label: str):
@@ -261,7 +273,7 @@ def generate_voxcpm2(request: GenerateRequest) -> GeneratedAudio:
         model.generate(
             text=request.text,
             ref_audio=str(request.ref_audio),
-            instruct=request.instruct or DEFAULT_INSTRUCT,
+            instruct=request.instruct,
             warmup_patches=1,
         ),
         alias,
@@ -271,72 +283,53 @@ def generate_voxcpm2(request: GenerateRequest) -> GeneratedAudio:
     )
 
 
-def generate_ming_dense(request: GenerateRequest) -> GeneratedAudio:
-    alias = "ming-dense"
-    model_id = "mlx-community/Ming-omni-tts-0.5B-bf16"
+def generate_standard(
+    request: GenerateRequest,
+    alias: str,
+    model_id: str,
+    *,
+    needs_ref_text: bool = False,
+    language_param: str | None = None,
+    exaggeration: float | None = None,
+) -> GeneratedAudio:
     if request.verbose:
         eprint(f"{alias}: loading {model_id}")
     model = load_model(model_id)
-    result = first_audio_result(
-        model.generate(
-            prompt="Please generate speech based on the following description.\n",
-            text=request.text,
-            ref_audio=str(request.ref_audio),
-            ref_text=request.ref_text,
-            instruct=request.instruct or DEFAULT_INSTRUCT,
-            cfg_scale=2.0,
-            sigma=0.25,
-            temperature=0.0,
-            max_tokens=200,
-            lang_code=language_code(request.language),
-        ),
-        alias,
-    )
+    kwargs = {"text": request.text, "ref_audio": str(request.ref_audio)}
+    if needs_ref_text:
+        kwargs["ref_text"] = require_ref_text(request, alias)
+    if language_param:
+        kwargs[language_param] = (
+            language_name(request.language)
+            if language_param == "language"
+            else language_code(request.language)
+        )
+    if exaggeration is not None:
+        kwargs["exaggeration"] = exaggeration
+    if request.instruct:
+        if alias == "fish-drama3":
+            kwargs["text"] = prefix_fish_text(request.text, request.instruct)
+
+        elif alias == "moss-v1.5":
+            kwargs["text"] = f"{request.instruct} {request.text}"
+        elif alias == "chatterbox":
+            kwargs["exaggeration"] = float(request.instruct)
+        elif alias in ("reverb", "zonos3-mini"):
+            kwargs["speed"] = float(request.instruct)
+    result = first_audio_result(model.generate(**kwargs), alias)
     return GeneratedAudio(result.audio, model_sample_rate(model), alias, model_id)
 
 
-def generate_ming(request: GenerateRequest) -> GeneratedAudio:
-    alias = "ming"
-    model_id = "mlx-community/Ming-omni-tts-16.8B-A3B-bf16"
-    if request.verbose:
-        eprint(f"{alias}: loading {model_id}")
-    model = load_model(model_id)
-    result = first_audio_result(
-        model.generate(
-            prompt="Please generate speech based on the following description.\n",
-            text=request.text,
-            ref_audio=str(request.ref_audio),
-            ref_text=request.ref_text,
-            instruct=request.instruct or DEFAULT_INSTRUCT,
-            cfg_scale=2.0,
-            sigma=0.25,
-            temperature=0.0,
-            max_tokens=200,
-            lang_code=language_code(request.language),
-        ),
-        alias,
-    )
-    return GeneratedAudio(result.audio, model_sample_rate(model), alias, model_id)
-
-
-def generate_fish(request: GenerateRequest) -> GeneratedAudio:
-    alias = "fish"
-    model_id = "mlx-community/fish-audio-s2-pro"
-    ref_text = require_ref_text(request, alias)
-    text = prefix_fish_text(request.text, request.instruct)
-    if request.verbose:
-        eprint(f"{alias}: loading {model_id}")
-    model = load_model(model_id)
-    ref_audio = ref_audio_as_mx(model, request.ref_audio, request.verbose, alias)
-    result = first_audio_result(
-        model.generate(
-            text=text,
-            ref_audio=ref_audio,
-            ref_text=ref_text,
-        ),
-        alias,
-    )
-    return GeneratedAudio(result.audio, model_sample_rate(model), alias, model_id)
+def generate_urgent(request: GenerateRequest, alias: str) -> GeneratedAudio:
+    if alias == "voxcpm2-urgent":
+        result = generate_voxcpm2(
+            replace(request, instruct="Speak urgently, with restrained anxiety.")
+        )
+    else:
+        result = generate_higgs_v3(
+            replace(request, instruct="<|emotion:fear|><|prosody:expressive_high|>")
+        )
+    return replace(result, model_alias=alias)
 
 
 def generate_higgs_v3(request: GenerateRequest) -> GeneratedAudio:
@@ -383,7 +376,7 @@ def generate_omnivoice(request: GenerateRequest) -> GeneratedAudio:
 
 
 def generate_qwen3_clone_baseline(request: GenerateRequest) -> GeneratedAudio:
-    alias = "qwen3-clone-baseline"
+    alias = "qwen3"
     model_id = QWEN3_CLONE_MODEL_ID
     ref_text = require_ref_text(request, alias)
     if request.verbose:
@@ -395,63 +388,79 @@ def generate_qwen3_clone_baseline(request: GenerateRequest) -> GeneratedAudio:
             text=request.text,
             ref_audio=ref_audio,
             ref_text=ref_text,
+            lang_code=language_name(request.language),
         ),
         alias,
     )
     return GeneratedAudio(result.audio, model_sample_rate(model), alias, model_id)
 
 
+def standard_spec(
+    alias: str,
+    model_id: str,
+    *,
+    needs_ref_text: bool = False,
+    language_param: str | None = None,
+    exaggeration: float | None = None,
+    steering_mode: Literal["instruct", "inline", "limited_inline", "none"] = "instruct",
+) -> ModelSpec:
+    return ModelSpec(
+        alias, model_id,
+        partial(
+            generate_standard, alias=alias, model_id=model_id,
+            needs_ref_text=needs_ref_text, language_param=language_param,
+            exaggeration=exaggeration,
+        ),
+        needs_ref_text, steering_mode,
+    )
+
+
 MODEL_SPECS: dict[str, ModelSpec] = {
-    "voxcpm2": ModelSpec(
-        alias="voxcpm2",
-        model_id="mlx-community/VoxCPM2-8bit",
-        generate=generate_voxcpm2,
-        steering_mode="instruct",
+    "qwen3": ModelSpec(
+        "qwen3", QWEN3_CLONE_MODEL_ID, generate_qwen3_clone_baseline, True, "none"
     ),
-    "fish": ModelSpec(
-        alias="fish",
-        model_id="mlx-community/fish-audio-s2-pro",
-        generate=generate_fish,
-        needs_ref_text=True,
-        steering_mode="inline",
-    ),
+    "voxcpm2": ModelSpec("voxcpm2", "mlx-community/VoxCPM2-8bit", generate_voxcpm2),
     "higgs-v3": ModelSpec(
-        alias="higgs-v3",
-        model_id="bosonai/higgs-audio-v3-tts-4b",
-        generate=generate_higgs_v3,
-        needs_ref_text=True,
-        steering_mode="inline",
+        "higgs-v3", "bosonai/higgs-audio-v3-tts-4b", generate_higgs_v3, True, "inline"
     ),
-    "ming": ModelSpec(
-        alias="ming",
-        model_id="mlx-community/Ming-omni-tts-16.8B-A3B-bf16",
-        generate=generate_ming,
+
+    "audio8": standard_spec(
+        "audio8", "nativ-community/Audio8-TTS-Realistic-0.6b-4bit",
         needs_ref_text=True,
-        steering_mode="instruct",
+    ),
+    "fish-drama3": standard_spec(
+        "fish-drama3", "mlx-community/fish-audio-drama-3-4bit",
+        needs_ref_text=True, steering_mode="inline",
     ),
     "omnivoice": ModelSpec(
-        alias="omnivoice",
-        model_id="mlx-community/OmniVoice-bf16",
-        generate=generate_omnivoice,
-        needs_ref_text=True,
-        steering_mode="limited_inline",
+        "omnivoice", "mlx-community/OmniVoice-bf16", generate_omnivoice,
+        True, "limited_inline",
     ),
-    "qwen3-clone-baseline": ModelSpec(
-        alias="qwen3-clone-baseline",
-        model_id=QWEN3_CLONE_MODEL_ID,
-        generate=generate_qwen3_clone_baseline,
-        needs_ref_text=True,
-        steering_mode="none",
+    "chatterbox": standard_spec(
+        "chatterbox", "mlx-community/chatterbox-multilingual-v3",
+        language_param="lang_code", exaggeration=0.1,
+    ),
+    "reverb": standard_spec(
+        "reverb", "nativ-community/Reverb-TTS-bf16",
+        needs_ref_text=True, language_param="lang_code",
+    ),
+    "zonos3-mini": standard_spec(
+        "zonos3-mini", "mlx-community/ZONOS3-Mini", language_param="lang_code",
+    ),
+    "moss-v1.5": standard_spec(
+        "moss-v1.5", "OpenMOSS-Team/MOSS-TTS-v1.5", language_param="language",
+    ),
+    "voxcpm2-urgent": ModelSpec(
+        "voxcpm2-urgent", "mlx-community/VoxCPM2-8bit",
+        partial(generate_urgent, alias="voxcpm2-urgent"),
+    ),
+    "higgs-v3-urgent": ModelSpec(
+        "higgs-v3-urgent", "bosonai/higgs-audio-v3-tts-4b",
+        partial(generate_urgent, alias="higgs-v3-urgent"), True, "inline",
     ),
 }
 
-DEFAULT_ALL_MODELS = [
-    "voxcpm2",
-    "fish",
-    "higgs-v3",
-    "omnivoice",
-    "qwen3-clone-baseline",
-]
+DEFAULT_ALL_MODELS = list(MODEL_SPECS)
 
 
 def selected_model_aliases(model: str | None, run_all: bool) -> list[str]:
@@ -496,11 +505,12 @@ def run_one(
     request: GenerateRequest,
     output_path: Path | None,
     play: bool,
+    play_saved: bool = False,
 ) -> RunResult:
     start = time.perf_counter()
+    final_output = None
     try:
         generated = spec.generate(request)
-        final_output = None
         if play:
             play_audio(generated.audio, generated.sample_rate, request.verbose)
         else:
@@ -512,6 +522,9 @@ def run_one(
             final_output = str(written)
             if request.verbose:
                 eprint(f"{spec.alias}: audio saved to {written}")
+            if play_saved:
+                eprint(f"Playing {spec.alias} ({written}) ...")
+                subprocess.run(["afplay", str(written)], check=True)
         return RunResult(
             alias=spec.alias,
             model_id=spec.model_id,
@@ -525,7 +538,7 @@ def run_one(
             alias=spec.alias,
             model_id=spec.model_id,
             status="error",
-            output=None,
+            output=final_output,
             sample_rate=None,
             duration_seconds=round(time.perf_counter() - start, 3),
             error=f"{type(exc).__name__}: {exc}",
@@ -567,7 +580,7 @@ def main(
         str | None,
         typer.Option(
             "--model",
-            help="Model alias: voxcpm2, fish, higgs-v3, ming, omnivoice, qwen3-clone-baseline",
+            help="Model alias from --all (including the two urgent variants).",
         ),
     ] = None,
     run_all: Annotated[
@@ -586,7 +599,7 @@ def main(
     ] = "comparisons",
     language: Annotated[
         str | None,
-        typer.Option("-l", "--language", help="Language for TTS (default: English)."),
+        typer.Option("-l", "--language", help="Language for TTS (default: German)."),
     ] = None,
     voice: Annotated[
         Path | None,
@@ -601,7 +614,7 @@ def main(
             "--instruct",
             help="Voice/style instruction. Inline-token models may require model-specific tags.",
         ),
-    ] = DEFAULT_INSTRUCT,
+    ] = None,
     ref_audio: Annotated[
         str | None,
         typer.Option(
@@ -655,7 +668,7 @@ def main(
         ref_audio_path = Path(ref_audio or "martin.wav")
         if ref_text_file is None and ref_text is None:
             ref_text_file = "martin.txt"
-        language = language or "English"
+        language = language or "German"
     if not ref_audio_path.is_file():
         raise typer.BadParameter(f"Reference audio file not found: {ref_audio_path}")
 
@@ -694,7 +707,7 @@ def main(
 
         if verbose:
             eprint(f"Running {alias} ({spec.model_id})")
-        result = run_one(spec, request, output_path, play)
+        result = run_one(spec, request, output_path, play, play_saved=run_all)
         run_results.append(result)
         if result.status == "error":
             eprint(f"{alias}: {result.error}")

@@ -185,10 +185,10 @@ Dann am `steering>`-Prompt einzelne Varianten testen.
 
 ### Nachdenklich mit Pause im Text
 
-Für Pausen muss der Token in den Zieltext selbst. Beispiel mit `compare_cloning_models.py`:
+Für Pausen muss der Token in den Zieltext selbst. Beispiel mit `compare_models.py`:
 
 ```sh
-./compare_cloning_models.py \
+./compare_models.py \
   --model higgs-v3 \
   --ref-audio martin.wav \
   --ref-text-file martin.txt \
@@ -200,7 +200,7 @@ Für Pausen muss der Token in den Zieltext selbst. Beispiel mit `compare_cloning
 ### Lachen im Text
 
 ```sh
-./compare_cloning_models.py \
+./compare_models.py \
   --model higgs-v3 \
   --ref-audio martin.wav \
   --ref-text-file martin.txt \

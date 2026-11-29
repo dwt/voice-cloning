@@ -6,23 +6,23 @@
 ./record_voice.py martin
 ```
 
-Benötigt `ffmpeg` und Mikrofonzugriff für das Terminal. Vor der Aufnahme fragt es nach der Sprache (Enter = `de`). Die Aufnahme vom Standardmikrofon läuft bis **Ctrl-C**. Danach schlägt MLX-Audio (Voxtral STT) ein Transkript vor: direkt im Prompt korrigieren oder mit Enter übernehmen. Falls STT nicht verfügbar ist, den Wortlaut selbst eingeben. Das Modell kann beim ersten Mal heruntergeladen werden. Das Skript speichert `var/martin/reference-001.wav` (Mono, 24 kHz, PCM), `reference-001.txt` (UTF-8) und `reference-001.json` (Sprache). Weitere Aufnahmen erhalten fortlaufende Nummern; bei einem Aufnahmefehler oder leerem Transkript bleibt kein neues Referenzpaar zurück. Für das Klonen immer WAV und gleichnamige TXT zusammen verwenden, z. B. `--ref-audio var/martin/reference-001.wav --ref-text-file var/martin/reference-001.txt`. Das Verzeichnis `var/martin/` enthält alle Referenzpaare. `steer_loop.py`, `compare_cloning_models.py` und `q3_tts.py --clone` akzeptieren `--voice var/martin` statt einzelner Referenzdateien.
+Benötigt `ffmpeg` und Mikrofonzugriff für das Terminal. Vor der Aufnahme fragt es nach der Sprache (Enter = `de`). Die Aufnahme vom Standardmikrofon läuft bis **Ctrl-C**. Danach schlägt MLX-Audio (Voxtral STT) ein Transkript vor: direkt im Prompt korrigieren oder mit Enter übernehmen. Falls STT nicht verfügbar ist, den Wortlaut selbst eingeben. Das Modell kann beim ersten Mal heruntergeladen werden. Das Skript speichert `var/martin/reference-001.wav` (Mono, 24 kHz, PCM), `reference-001.txt` (UTF-8) und `reference-001.json` (Sprache). Weitere Aufnahmen erhalten fortlaufende Nummern; bei einem Aufnahmefehler oder leerem Transkript bleibt kein neues Referenzpaar zurück. Für das Klonen immer WAV und gleichnamige TXT zusammen verwenden, z. B. `--ref-audio var/martin/reference-001.wav --ref-text-file var/martin/reference-001.txt`. Das Verzeichnis `var/martin/` enthält alle Referenzpaare. `steer_loop.py`, `compare_models.py` und `q3_tts.py --clone` akzeptieren `--voice var/martin` statt einzelner Referenzdateien.
 
-Bei `--voice var/martin` wählt die gemeinsame Auswahlfunktion das vollständige Referenzpaar mit der höchsten Nummer. Ein Paar besteht aus WAV, nicht leerer TXT und JSON mit einem Sprachcode. Unvollständige Paare werden übersprungen. Du musst keine Nummer angeben. Das Modell erhält nur das ausgewählte Paar, nicht alle Aufnahmen zusammen. `steer_loop.py` unterstützt derzeit `de` und `en`. `compare_cloning_models.py` verwendet die Sprache aus der JSON für die Ausgabe. `q3_tts.py --clone` verwendet WAV und TXT; sein Klonmodell erhält keinen separaten Sprachparameter.
+Bei `--voice var/martin` wählt die gemeinsame Auswahlfunktion das vollständige Referenzpaar mit der höchsten Nummer. Ein Paar besteht aus WAV, nicht leerer TXT und JSON mit einem Sprachcode. Unvollständige Paare werden übersprungen. Du musst keine Nummer angeben. Das Modell erhält nur das ausgewählte Paar, nicht alle Aufnahmen zusammen. `steer_loop.py` unterstützt derzeit `de` und `en`. `compare_models.py` verwendet die Sprache aus der JSON für die Ausgabe. `q3_tts.py --clone` verwendet WAV und TXT; sein Klonmodell erhält keinen separaten Sprachparameter.
 
 ```sh
-./compare_cloning_models.py --model voxcpm2 --voice var/martin "Hallo!"
+./compare_models.py --model voxcpm2 --voice var/martin "Hallo!"
 ./q3_tts.py --clone --voice var/martin "Hallo!"
 ```
 
 ## Vergleich mit der mlx-audio-CLI
 
 ```sh
-./compare_cli_models.sh martin.wav martin.txt \
+./compare_models_cli.sh martin.wav martin.txt \
   "Hallo Datengarten, dieser Satz wurde mit meiner geklonten Stimme erzeugt."
 ```
 
-Erzeugt fünf neutrale Klone (Qwen3 Base, VoxCPM2, Higgs v3, Ming 3.0 Dense, Audio8) und zwei separat gekennzeichnete Steering-Proben. Jede erzeugte WAV wird sofort mit `afplay` abgespielt. Der Standardordner `comparisons/cli-<Hash>/` hängt vom Inhalt des Shell-Skripts, der Referenz-WAV, der Transkriptdatei und dem Sprechtext ab. Bei unveränderten Eingaben spielt ein erneuter Aufruf vorhandene WAVs nur ab, ohne Modelle zu laden. Alternativ: `./compare_cli_models.sh --play AUSGABEORDNER`. Beim normalen Aufruf werden fehlende WAVs im bestehenden Ordner nachgeneriert; `--play` überspringt sie ohne Generierung. Für eine vollständige Neugenerierung einen neuen Ausgabeordner als viertes Argument angeben. Eine geänderte Version von `mlx-audio` oder der Modelldateien wird nicht mitgehasht. `results.tsv` und die Logs zeigen fehlgeschlagene Generierungen. Das genaue Transkript der Referenzaufnahme muss in der Textdatei stehen. Beim ersten Lauf werden Modelle aus Hugging Face heruntergeladen; dafür ist eine Netzwerkverbindung nötig. Die Läufe laden jedes Modell einzeln; ihre Gesamtdauer ist kein fairer Geschwindigkeitsvergleich.
+Erzeugt zehn neutrale Klone und zwei separat gekennzeichnete Steering-Proben. Jede erzeugte WAV wird sofort mit `afplay` abgespielt. Der Standardordner `comparisons/cli-<Hash>/` hängt vom Inhalt des Shell-Skripts, der Referenz-WAV, der Transkriptdatei und dem Sprechtext ab. Bei unveränderten Eingaben spielt ein erneuter Aufruf vorhandene WAVs nur ab, ohne Modelle zu laden. Alternativ: `./compare_models_cli.sh --play AUSGABEORDNER`. Beim normalen Aufruf werden fehlende WAVs im bestehenden Ordner nachgeneriert; `--play` überspringt sie ohne Generierung. Für eine vollständige Neugenerierung einen neuen Ausgabeordner als viertes Argument angeben. Eine geänderte Version von `mlx-audio` oder der Modelldateien wird nicht mitgehasht. `results.tsv` und die Logs zeigen fehlgeschlagene Generierungen. Das genaue Transkript der Referenzaufnahme muss in der Textdatei stehen. Beim ersten Lauf werden Modelle aus Hugging Face heruntergeladen; dafür ist eine Netzwerkverbindung nötig. Die Läufe laden jedes Modell einzeln; ihre Gesamtdauer ist kein fairer Geschwindigkeitsvergleich.
 
 
 `./q3_tts.py --language german --instruct "Deep voice, first very laid back, then more and more excited"  "Ich bin da sehr unkreativ. Aber wenn wir daran arbeiten wird es bestimmt besser!"  --play`
@@ -31,7 +31,7 @@ Erzeugt fünf neutrale Klone (Qwen3 Base, VoxCPM2, Higgs v3, Ming 3.0 Dense, Aud
 
 
 ```sh
-./compare_cloning_models.py \
+./compare_models.py \
   --model voxcpm2 \
   --ref-audio martin.wav \
   --ref-text-file martin.txt \
@@ -42,13 +42,15 @@ Erzeugt fünf neutrale Klone (Qwen3 Base, VoxCPM2, Higgs v3, Ming 3.0 Dense, Aud
 
 
 ```sh
-./compare_cloning_models.py \
+./compare_models.py \
   --all \
   --ref-audio martin.wav \
   --ref-text-file martin.txt \
   --output-dir comparisons \
   "Hallo, das ist ein Test meiner geklonten Stimme."
 ```
+
+`--all` speichert jede WAV und spielt sie direkt danach mit `afplay` ab. Die Ergebnisse stehen im JSON-Manifest. `--play` bei einem einzelnen Modell spielt dagegen ohne dauerhafte WAV-Datei ab.
 
 ## Interaktiver Steering Loop
 
@@ -76,7 +78,9 @@ Für Fish Drama 3:
 ./steer_loop.py --model fish-drama3 "Hallo, das ist ein Test meiner geklonten Stimme."
 ```
 
-Für jedes Modell außer Higgs steht ein passendes Beispiel im `steering>`-Prompt. Enter übernimmt den Vorschlag, oder du bearbeitest ihn. Fish Drama 3 schlägt `[whispers]` vor, Chatterbox `0.7`, Reverb und ZONOS3-Mini `0.85`, MOSS v1.5 `[pause 1.2s]`. Bei diesen Modellen wiederholt `.` die letzte Steuerung; Ctrl-C beendet den Loop.
+Fish Drama 3 zeigt wie Higgs den vollständigen Text zum Bearbeiten an (`fish-drama3 text>`). Ohne Textargument erscheint ein Beispielsatz mit `[whispers]`. Setze Tags wie `[whispers]` oder `[laughs]` an die gewünschte Stelle im Text. Enter wiederholt den zuletzt verwendeten Text; Ctrl-C beendet den Loop.
+
+Bei den übrigen Modellen außer Higgs steht ein Beispiel im `steering>`-Prompt. Enter übernimmt den Vorschlag, oder du bearbeitest ihn. Chatterbox schlägt `0.7` vor, Reverb und ZONOS3-Mini `0.85`, MOSS v1.5 `[pause 1.2s]`. Bei diesen Modellen wiederholt `.` die letzte Steuerung; Ctrl-C beendet den Loop.
 
 Für Higgs:
 

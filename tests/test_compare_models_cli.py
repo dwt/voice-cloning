@@ -6,7 +6,7 @@ import subprocess
 from pathlib import Path
 
 
-SCRIPT = Path(__file__).resolve().parents[1] / "compare_cli_models.sh"
+SCRIPT = Path(__file__).resolve().parents[1] / "compare_models_cli.sh"
 
 
 def test_cli_comparison_uses_same_reference_and_keeps_styles_separate(tmp_path):
@@ -50,8 +50,24 @@ def test_cli_comparison_uses_same_reference_and_keeps_styles_separate(tmp_path):
         path.stem: json.loads(path.read_text(encoding="utf-8"))
         for path in output.glob("*.json")
     }
-    assert len(runs) == 7
+    expected_models = {
+        "qwen3": "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-bf16",
+        "voxcpm2": "mlx-community/VoxCPM2-8bit",
+        "higgs-v3": "bosonai/higgs-audio-v3-tts-4b",
+        "audio8": "nativ-community/Audio8-TTS-Realistic-0.6b-4bit",
+        "fish-drama3": "mlx-community/fish-audio-drama-3-4bit",
+        "omnivoice": "mlx-community/OmniVoice-bf16",
+        "chatterbox": "mlx-community/chatterbox-multilingual-v3",
+        "reverb": "nativ-community/Reverb-TTS-bf16",
+        "zonos3-mini": "mlx-community/ZONOS3-Mini",
+        "moss-v1.5": "OpenMOSS-Team/MOSS-TTS-v1.5",
+        "voxcpm2-urgent": "mlx-community/VoxCPM2-8bit",
+        "higgs-v3-urgent": "bosonai/higgs-audio-v3-tts-4b",
+
+    }
+    assert set(runs) == set(expected_models)
     for label, args in runs.items():
+        assert args[args.index("--model") + 1] == expected_models[label]
         assert args[args.index("--ref_audio") + 1] == str(ref_audio)
         assert args[args.index("--ref_text") + 1] == "Das ist die Originalaufnahme."
         assert args[args.index("--lang_code") + 1] == (
@@ -63,18 +79,21 @@ def test_cli_comparison_uses_same_reference_and_keeps_styles_separate(tmp_path):
             assert spoken.endswith(text) and spoken != text
         else:
             assert spoken == text
+    assert runs["chatterbox"][runs["chatterbox"].index("--exaggeration") + 1] == "0.1"
+    assert "--exaggeration" not in runs["voxcpm2"]
     assert "--instruct" in runs["voxcpm2-urgent"]
     assert all(
         "--instruct" not in args
         for label, args in runs.items()
         if label != "voxcpm2-urgent"
     )
-    assert len((output / "results.tsv").read_text().splitlines()) == 8
+    assert len((output / "results.tsv").read_text().splitlines()) == 13
     assert play_log.read_text().splitlines() == [
         str(output / f"{label}.wav")
         for label in (
-            "qwen3", "voxcpm2", "higgs-v3", "ming3-dense", "audio8",
-            "voxcpm2-urgent", "higgs-v3-urgent",
+            "qwen3", "voxcpm2", "higgs-v3", "audio8",
+            "fish-drama3", "omnivoice", "chatterbox", "reverb",
+            "zonos3-mini", "moss-v1.5", "voxcpm2-urgent", "higgs-v3-urgent",
         )
     ]
 
@@ -113,7 +132,7 @@ def test_play_reuses_existing_wavs_without_generating_or_modifying_files(tmp_pat
 
 
 def test_default_output_hashes_all_inputs_and_reuses_existing_audio(tmp_path):
-    script = tmp_path / "compare_cli_models.sh"
+    script = tmp_path / "compare_models_cli.sh"
     shutil.copyfile(SCRIPT, script)
     ref = tmp_path / "reference.wav"
     ref.write_bytes(b"audio")
@@ -161,7 +180,7 @@ def test_default_output_hashes_all_inputs_and_reuses_existing_audio(tmp_path):
     first = subprocess.run(args, env=env, capture_output=True, text=True)
     assert first.returncode == 0, first.stderr
     assert output.is_dir()
-    assert len(call_log.read_text().splitlines()) == 7
+    assert len(call_log.read_text().splitlines()) == 12
 
     second = subprocess.run(
         args,
@@ -170,15 +189,15 @@ def test_default_output_hashes_all_inputs_and_reuses_existing_audio(tmp_path):
         text=True,
     )
     assert second.returncode == 0, second.stderr
-    assert len(call_log.read_text().splitlines()) == 7
-    assert len(play_log.read_text().splitlines()) == 14
+    assert len(call_log.read_text().splitlines()) == 12
+    assert len(play_log.read_text().splitlines()) == 24
 
     (output / "qwen3.wav").unlink()
     partial = subprocess.run(args, env=env, capture_output=True, text=True)
     assert partial.returncode == 0, partial.stderr
-    assert len(call_log.read_text().splitlines()) == 8
+    assert len(call_log.read_text().splitlines()) == 13
     assert (output / "qwen3.wav").exists()
-    assert len(play_log.read_text().splitlines()) == 21
+    assert len(play_log.read_text().splitlines()) == 36
 
     ref.write_bytes(b"new audio")
     changed_ref = expected_output(text)
@@ -203,7 +222,7 @@ def test_default_output_hashes_all_inputs_and_reuses_existing_audio(tmp_path):
     assert changed_text != changed_script
     assert subprocess.run(args[:-1] + [new_text], env=env, capture_output=True).returncode == 0
     assert changed_text.is_dir()
-    assert len(call_log.read_text().splitlines()) == 36
+    assert len(call_log.read_text().splitlines()) == 61
 
 
 def test_play_rejects_empty_comparison_directory(tmp_path):

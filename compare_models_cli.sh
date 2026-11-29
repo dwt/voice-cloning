@@ -136,8 +136,14 @@ compare_models() {
     run qwen3 'mlx-community/Qwen3-TTS-12Hz-0.6B-Base-bf16' "$text"
     run voxcpm2 'mlx-community/VoxCPM2-8bit' "$text"
     run higgs-v3 'bosonai/higgs-audio-v3-tts-4b' "$text"
-    run ming3-dense 'mlx-community/Ming-3.0-tts-0.5B-bf16' "$text"
+    # run ming3-dense 'mlx-community/Ming-3.0-tts-0.5B-bf16' "$text"
     run audio8 'nativ-community/Audio8-TTS-Realistic-0.6b-4bit' "$text"
+    run fish-drama3 'mlx-community/fish-audio-drama-3-4bit' "$text"
+    run omnivoice 'mlx-community/OmniVoice-bf16' "$text"
+    run chatterbox 'mlx-community/chatterbox-multilingual-v3' "$text" --exaggeration 0.1
+    run reverb 'nativ-community/Reverb-TTS-bf16' "$text"
+    run zonos3-mini 'mlx-community/ZONOS3-Mini' "$text"
+    run moss-v1.5 'OpenMOSS-Team/MOSS-TTS-v1.5' "$text"
 
     # Separate samples: never mistake steering differences for cloning quality.
     run voxcpm2-urgent 'mlx-community/VoxCPM2-8bit' "$text" \

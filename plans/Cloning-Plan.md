@@ -32,7 +32,7 @@ TODO first: figure out what safe model names are in the context of mlx-audio.
 Create a new script, for example:
 
 ```text
-compare_cloning_models.py
+compare_models.py
 ```
 
 It should reproduce the useful behavior of `q3_tts.py`:
@@ -50,7 +50,7 @@ It should reproduce the useful behavior of `q3_tts.py`:
 
 ```bash
 # Run one model
-./compare_cloning_models.py \
+./compare_models.py \
   --model voxcpm2 \
   --ref-audio martin.wav \
   --ref-text-file martin.txt \
@@ -59,7 +59,7 @@ It should reproduce the useful behavior of `q3_tts.py`:
   "This is the sentence I want to compare."
 
 # Run all configured models
-./compare_cloning_models.py \
+./compare_models.py \
   --all \
   --ref-audio martin.wav \
   --ref-text-file martin.txt \
@@ -68,7 +68,7 @@ It should reproduce the useful behavior of `q3_tts.py`:
   "This is the sentence I want to compare."
 
 # Pipe text from stdin
-cat prompt.txt | ./compare_cloning_models.py --all --output-dir comparisons
+cat prompt.txt | ./compare_models.py --all --output-dir comparisons
 ```
 
 ### Options
@@ -288,7 +288,7 @@ Refactor these parts:
 
 ## Suggested implementation order
 
-1. **Copy `q3_tts.py` to `compare_cloning_models.py`.**
+1. **Copy `q3_tts.py` to `compare_models.py`.**
 2. **Refactor CLI only**, keeping Qwen3 clone baseline working.
 3. **Add VoxCPM2 adapter first** because it has the simplest combined API: `ref_audio` + `instruct`.
 4. **Add Ming Dense adapter** as the first Ming test because it is smaller.
