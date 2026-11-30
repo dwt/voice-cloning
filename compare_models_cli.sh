@@ -75,7 +75,7 @@ prepare_generator() {
 }
 
 play_audio() {
-    echo "Playing $1 ..."
+    printf 'Playing %s: %s ...\n' "$1" "$2"
     if afplay "$2"; then
         if [ "$3" -eq 1 ]; then
             printf '%s\tok\n' "$1" >>"$output_dir/results.tsv"
