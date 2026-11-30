@@ -17,6 +17,13 @@ sys.modules["compare_models"] = compare
 spec.loader.exec_module(compare)
 
 
+def test_short_help_alias():
+    result = CliRunner().invoke(compare.app, ["-h"])
+    assert result.exit_code == 0, result.output
+    assert "--model" in result.output
+    assert "--show" in result.output
+
+
 def test_selected_model_aliases_requires_model_or_all():
     with pytest.raises(typer.BadParameter, match="--model"):
         compare.selected_model_aliases(None, False)
