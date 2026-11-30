@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import logging
 import sys
 from pathlib import Path
 
@@ -170,6 +171,57 @@ def test_joined_audio_result_keeps_all_chunks():
     assert result.audio.tolist() == [1, 1, 1, 2, 2]
 
 
+def test_run_one_hides_library_load_output_but_shows_model(tmp_path, capsys, caplog):
+    def noisy_generate(request):
+        print("Loaded speech tokenizer from /cache/tokenizer")
+        print("Fetching 12 files: 100%", file=sys.stderr)
+        logging.getLogger("transformers.configuration_utils").warning(
+            "You are using a model of type qwen3_tts"
+        )
+        return compare.GeneratedAudio(np.zeros(20), 16000, "qwen3", "repo/qwen3")
+
+    spec = compare.ModelSpec("qwen3", "repo/qwen3", noisy_generate)
+    request = compare.GenerateRequest("Hallo", tmp_path / "ref.wav", None, None, "German", False)
+    result = compare.run_one(spec, request, tmp_path / "out.wav", play=False)
+
+    assert result.status == "ok"
+    output = capsys.readouterr()
+    assert output.out == ""
+    assert output.err == "qwen3 (repo/qwen3)\n"
+    assert "You are using a model of type" not in caplog.text
+
+
+def test_run_one_failure_restores_logging_and_reports_error(tmp_path):
+    logger = logging.getLogger("transformers.configuration_utils")
+    previous_level = logger.level
+
+    def failing_generate(request):
+        raise RuntimeError("model could not be loaded")
+
+    spec = compare.ModelSpec("qwen3", "repo/qwen3", failing_generate)
+    request = compare.GenerateRequest("Hallo", tmp_path / "ref.wav", None, None, "German", False)
+    result = compare.run_one(spec, request, tmp_path / "out.wav", play=False)
+
+    assert result.error == "RuntimeError: model could not be loaded"
+    assert logger.level == previous_level
+
+
+def test_run_one_verbose_preserves_library_output(tmp_path, capsys):
+    def noisy_generate(request):
+        print("Loaded speech tokenizer from /cache/tokenizer")
+        print("Fetching 12 files: 100%", file=sys.stderr)
+        return compare.GeneratedAudio(np.zeros(20), 16000, "qwen3", "repo/qwen3")
+
+    spec = compare.ModelSpec("qwen3", "repo/qwen3", noisy_generate)
+    request = compare.GenerateRequest("Hallo", tmp_path / "ref.wav", None, None, "German", True)
+    result = compare.run_one(spec, request, tmp_path / "out.wav", play=False)
+
+    assert result.status == "ok"
+    output = capsys.readouterr()
+    assert "Loaded speech tokenizer" in output.out
+    assert "Fetching 12 files" in output.err
+
+
 def test_run_one_writes_audio_with_fake_adapter(tmp_path):
     def fake_generate(request):
         return compare.GeneratedAudio(
@@ -234,6 +286,7 @@ def test_all_saves_and_plays_each_sample_in_order(tmp_path, monkeypatch):
     assert [path.stem.split("_")[-1] for path in played] == list(aliases)
     manifest = json.loads(next(tmp_path.glob("*_manifest.json")).read_text())
     assert [run["output"] for run in manifest["runs"]] == [str(path) for path in played]
+    assert "Manifest written to:" not in result.output
 
 
 def test_all_records_playback_failure_and_continues(tmp_path, monkeypatch):

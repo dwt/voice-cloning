@@ -4,11 +4,14 @@
 from __future__ import annotations
 
 import json
+import logging
+import os
 import subprocess
 import sys
 import tempfile
 import time
 from collections.abc import Callable, Generator
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import partial
@@ -501,6 +504,18 @@ def default_output_path(output_dir: Path, timestamp: str, alias: str) -> Path:
     return output_dir / f"{timestamp}_{alias}.wav"
 
 
+@contextmanager
+def quiet_model_output():
+    transformer_logger = logging.getLogger("transformers.configuration_utils")
+    previous_level = transformer_logger.level
+    transformer_logger.setLevel(logging.ERROR)
+    try:
+        with open(os.devnull, "w") as sink, redirect_stdout(sink), redirect_stderr(sink):
+            yield
+    finally:
+        transformer_logger.setLevel(previous_level)
+
+
 def run_one(
     spec: ModelSpec,
     request: GenerateRequest,
@@ -512,7 +527,12 @@ def run_one(
     start = time.perf_counter()
     final_output = None
     try:
-        generated = spec.generate(request)
+        if request.verbose:
+            generated = spec.generate(request)
+        else:
+            eprint(f"{spec.alias} ({spec.model_id})")
+            with quiet_model_output():
+                generated = spec.generate(request)
         if play or (show and output_path is None):
             if show:
                 with tempfile.NamedTemporaryFile(suffix=".wav") as temp_file:
@@ -738,7 +758,7 @@ def main(
         ref_text_file=ref_text_file,
         runs=run_results,
     )
-    if verbose or len(aliases) > 1:
+    if verbose:
         eprint(f"Manifest written to: {manifest_path}")
 
     if any(run.status == "error" for run in run_results):
